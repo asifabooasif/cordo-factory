@@ -122,7 +122,20 @@ function create() {
   return win;
 }
 app.whenReady().then(async () => { await serve(); buildMenu(); if (winCfg().tray !== false) buildTray(); create(); app.on('second-instance', showWin); app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) create(); });
-  try { const { autoUpdater } = require('electron-updater'); autoUpdater.checkForUpdatesAndNotify().catch(() => { }); } catch (e) { } });
+  /* automatic updates from GitHub Releases: check at start and every 4 hours, download in the background,
+     then ask "Restart now / Later" (Later = installs when the app is closed) */
+  try {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('update-downloaded', info => {
+      const w = BrowserWindow.getAllWindows()[0];
+      dialog.showMessageBox(w, { type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, title: 'Update ready',
+        message: 'Lanka Factory ERP ' + info.version + ' is ready.', detail: 'Restart now to use the new version (your data is kept). "Later" installs it when you close the app.' })
+        .then(r => { if (r.response === 0) { quitting = true; autoUpdater.quitAndInstall(); } }).catch(() => { });
+    });
+    const check = () => autoUpdater.checkForUpdates().catch(() => { });
+    check(); setInterval(check, 4 * 3600 * 1000);
+  } catch (e) { } });
 app.on('window-all-closed', () => app.quit());
 const trusted = e => { try { return isOurs(e.senderFrame.url); } catch (x) { return false; } };
 
