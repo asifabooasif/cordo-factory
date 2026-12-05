@@ -1,6 +1,6 @@
 {
   "name": "lanka-factory-erp-desktop",
-  "version": "3.6.1",
+  "version": "3.7.0",
   "description": "Lanka Factory ERP — desktop accounting & production",
   "author": "Lanka Slipper",
   "main": "main.js",
@@ -43,7 +43,8 @@
       "createDesktopShortcut": true,
       "shortcutName": "Lanka Factory ERP",
       "createStartMenuShortcut": true,
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "artifactName": "Lanka-Factory-ERP-Setup-${version}.${ext}"
     },
     "asarUnpack": [
       "node_modules/better-sqlite3/**"
@@ -55,7 +56,10 @@
         "repo": "cordo-factory",
         "releaseType": "release"
       }
-    ]
+    ],
+    "portable": {
+      "artifactName": "Lanka-Factory-ERP-Portable-${version}.${ext}"
+    }
   },
   "dependencies": {
     "better-sqlite3": "^11.5.0",
