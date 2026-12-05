@@ -64,6 +64,11 @@ Quotation (profit % on cost shown on screen only) → convert to **Job** or **In
 **Delivery note** takes goods out at average cost (Dr 5400 / Cr 1320). **Invoice** "From delivery notes" posts revenue. A **direct invoice** does both.
 On every line you see the cost, set the **profit % on cost** (or type the price — the % follows), discount %, VAT. Customers can have their own price list (Customers → Edit). Credit-limit warning before posting.
 **Receipts** allocate oldest-first; anything extra is a customer advance (2400). By cheque → 1110 Cheques in hand until cleared on the Cheques screen.
+
+**Paying or receiving in several parts** — one receipt or payment can hold any mix of lines: cash / bank, several cheques (each with its own number, bank and date), customer cheques passed to a supplier (endorse), and money from an advance. Press the + buttons under the lines; the total fills itself and is set against the oldest invoices or bills. If one cheque of a receipt bounces, only that cheque comes back on the customer — the rest of the receipt stands.
+**Discount allowed / bank charges** (receipts) and **Discount received** (payments) clear the invoice or bill without money: discount allowed → 4010 Sales Discounts, bank charges the bank took → 6200 Bank Charges, discount received → 4130 Discounts Received.
+**Safety checks** — the same supplier invoice number from the same supplier, or the same customer cheque number entered again, asks before it is posted.
+**💬 WhatsApp** — on invoices and receipts (lists and View) and **💬 Remind** on customers: opens WhatsApp with the invoice, thank-you note or a payment reminder (balance and overdue invoices with days late) ready to send to the customer's phone.
 **Sales return / credit note**: good goods back to stock at their cost; damaged goods stay in cost of sales.
 Printed documents never show cost or profit.
 

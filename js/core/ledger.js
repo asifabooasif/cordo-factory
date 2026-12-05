@@ -65,6 +65,7 @@
     ['4100', 'Other Income', 'income', 'Other income'],
     ['4110', 'Interest Income', 'income', 'Other income'],
     ['4120', 'Scrap Sales', 'income', 'Other income'],
+    ['4130', 'Discounts Received', 'income', 'Other income'],
     ['5000', 'Direct Materials (non-stock)', 'expense', 'Cost of production', 'dm'],
     ['5110', 'Piece-Rate Wages', 'expense', 'Cost of production', 'dl'],
     ['5120', 'Daily Wages - Production', 'expense', 'Cost of production', 'dl'],

@@ -165,17 +165,16 @@
     title: 'Customer Receipts', render() {
       const list = F.rows('sal_receipts').sort((a, b) => b.no.localeCompare(a.no));
       return F.head('Customer receipts', `<button class="btn p" data-act="rcNew">+ New receipt</button>`, 'Cash / bank transfer posts to the account chosen. A cheque goes to 1110 Cheques in hand until it is deposited and cleared on the Cheques screen.')
-        + F.table([['No', r => `<b>${r.no}</b>`], ['Date', r => F.fd(r.date)], ['Customer', r => F.esc(F.pname(r.party))], ['Method', r => r.method === 'cheque' ? 'Cheque ' + F.esc(r.chq.no) : r.method === 'advance' ? 'From advance' : F.esc((F.acct(r.acc) || {}).name || r.acc)], ['Amount', r => F.m(r.amount), 'r'], ['Against', r => (r.alloc || []).map(a => a.no).join(', ') + (r.advance ? ' · advance ' + F.m(r.advance) : '')], ['Status', r => F.stBadge(r.status)],
+        + F.table([['No', r => `<b>${r.no}</b>`], ['Date', r => F.fd(r.date)], ['Customer', r => F.esc(F.pname(r.party))], ['Method', r => F.tenderText(r, true)], ['Amount', r => F.m(r.amount), 'r'], ['Against', r => (r.alloc || []).map(a => a.no).join(', ') + (r.advance ? ' · advance ' + F.m(r.advance) : '')], ['Status', r => F.stBadge(r.status)],
         ['', r => `<button class="btn sm" data-act="docFile" data-id="sal_receipts|${r.id}">View</button> <button class="btn sm" data-act="rcPrint" data-id="${r.id}">Print</button>${r.status === 'posted' ? ` <button class="btn sm d edit" data-act="rcCancel" data-id="${r.id}">Cancel</button>` : ''}`]], list, { empty: 'No receipts yet.' });
     }
   });
-  F.act.rcNew = pid => {
-    F.modal('Receive from customer', `<div class="row3">${F.fld('Customer', F.combo('rc_p', F.partyItems('customer'), pid || '', { on: 'rcParty' }))}${F.fld('Date', F.inp('rc_d', today(), { type: 'date' }))}${F.fld('Amount (Rs)', F.inp('rc_amt', '', { type: 'number', step: '0.01', on: 'rcAmt' }))}</div>
-      <div class="row4">${F.fld('Method', F.sel('rc_m', [['cash', 'Cash / bank transfer'], ['cheque', 'Cheque'], ['advance', 'Adjust from customer advance']], 'cash', { on: 'rcM' }))}<div id="rc_accw">${F.fld('Into account', `<select id="rc_acc">${F.accOpts(a => a.kind === 'cash' || a.kind === 'bank')}</select>`)}</div><div id="rc_chq" hidden class="row3" style="grid-column:span 2">${F.fld('Cheque no', F.inp('rc_cno', ''))}${F.fld('Bank', F.inp('rc_cb', ''))}${F.fld('Cheque date', F.inp('rc_cd', today(), { type: 'date' }))}</div></div>
-      <div id="rc_open"></div>`, `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="rcSave">Post receipt</button>`, 'lg');
-    if (pid) F.on.rcParty(F.$('rc_p'));
+  F.act.rcNew = (pid, el, ev, pre) => {
+    F.modal('Receive from customer', `<div class="row3">${F.fld('Customer', F.combo('rc_p', F.partyItems('customer'), pid || '', { on: 'rcParty' }))}${F.fld('Date', F.inp('rc_d', today(), { type: 'date' }))}${F.fld('Total received (Rs)', F.inp('rc_amt', '', { type: 'number', step: '0.01', attr: 'readonly tabindex="-1"' }))}</div>
+      ${F.tenderBox('rc', pre && pre.tenders)}<div id="rc_open"></div>`, `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="rcSave">Post receipt</button>`, 'lg');
+    F.tenderDraw('rc'); if (pid) F.on.rcParty(F.$('rc_p'));
   };
-  F.on.rcM = t => { F.$('rc_chq').hidden = t.value !== 'cheque'; F.$('rc_accw').hidden = t.value !== 'cash'; };
+  F.on.rcM = () => { };
   F.on.rcParty = () => {
     const pid = F.val('rc_p'), inv = pid ? F.openInvoices(pid) : [], adv = pid ? -F.drBal({ p: pid, a: '2400' }) : 0;
     F.$('rc_open').innerHTML = pid ? `<h3>Open invoices (oldest first)</h3>${inv.length ? `<table class="grid"><tr><th>Invoice</th><th>Date</th><th class="r">Due</th><th class="r">Allocate</th></tr>${inv.map(i => `<tr><td>${i.no}</td><td>${F.fd(i.date)}</td><td class="r">${F.m(i.due)}</td><td><input class="rca r" type="number" step="0.01" data-id="${i.id}" data-no="${i.no}" data-max="${i.due}"></td></tr>`).join('')}</table>` : '<p class="muted">No open invoices.</p>'}<p class="muted sm">Typing the amount fills invoices oldest-first. Anything not allocated is kept as a customer advance (2400). Advance available: <b>${F.m(adv)}</b>.</p>` : '';
@@ -183,24 +182,26 @@
   };
   F.on.rcAmt = () => { let a = F.c(F.val('rc_amt')); F.$$('.rca').forEach(x => { const v = Math.min(a, +x.dataset.max); x.value = v > 0 ? F.dc(v) : ''; a -= Math.max(0, v); }); };
   F.act.rcSave = () => F.run('rc', t => {
-    const party = F.val('rc_p'), date = F.val('rc_d'), amount = F.c(F.val('rc_amt')), method = F.val('rc_m');
-    if (!party) throw new Error('Choose the customer'); if (!(amount > 0)) throw new Error('Enter the amount');
+    const party = F.val('rc_p'), date = F.val('rc_d'); if (!party) throw new Error('Choose the customer');
+    const tenders = F.tenderRead('rc', party, date), adj = F.sum(tenders.filter(x => x.adj), x => x.amt), settled = F.sum(tenders, x => x.amt), amount = settled - adj; if (!(settled > 0)) throw new Error('Enter the amount');
     const alloc = F.$$('.rca').map(x => ({ doc: x.dataset.id, no: x.dataset.no, amt: F.c(x.value), max: +x.dataset.max })).filter(a => a.amt > 0);
     alloc.forEach(a => { if (a.amt > a.max) throw new Error('Allocation to ' + a.no + ' is more than its balance'); delete a.max; });
-    const allocated = F.sum(alloc, a => a.amt); if (allocated > amount) throw new Error('Allocated more than received');
-    const advance = amount - allocated, id = F.uid(), no = t.no('RC'), src = { t: 'receipt', id, no };
-    let dr, chq = null;
-    if (method === 'cheque') { if (!F.val('rc_cno')) throw new Error('Enter the cheque number'); chq = { no: F.val('rc_cno'), bank: F.val('rc_cb'), date: F.val('rc_cd') }; dr = { a: '1110', p: party }; }
-    else if (method === 'advance') { const av = -F.drBal({ p: party, a: '2400' }); if (amount > av) throw new Error('Only ' + F.m(av) + ' advance is available'); if (advance) throw new Error('Allocate the whole amount to invoices'); dr = { a: '2400', p: party }; }
-    else dr = { a: F.val('rc_acc') };
-    const jl = [Object.assign({ dr: amount }, dr)]; if (allocated) jl.push({ a: '1200', cr: allocated, p: party }); if (advance) jl.push({ a: '2400', cr: advance, p: party });
-    const je = t.post({ date, narr: 'Receipt ' + no + ' from ' + F.pname(party) + (chq ? ' — cheque ' + chq.no : ''), src, lines: jl });
-    t.put('sal_receipts', { id, no, date, party, method, acc: dr.a, chq, amount, alloc, advance, je: je.id, status: 'posted' });
-    if (chq) t.put('bnk_cheques', { kind: 'received', party, no: chq.no, bank: chq.bank, chqDate: chq.date, date, amount, status: 'pending', receipt: id, ref: no, jes: [je.id] });
-    t.audit('post', 'sal_receipts', no, F.m(amount));
+    const allocated = F.sum(alloc, a => a.amt); if (allocated > settled) throw new Error('Allocated more than received');
+    if (adj > allocated) throw new Error('A discount or bank charge can only clear invoices — set at least ' + F.m(adj) + ' against invoices');
+    const advance = settled - allocated, id = F.uid(), no = t.no('RC'), src = { t: 'receipt', id, no };
+    if (tenders.some(x => x.m === 'advance') && advance > F.sum(tenders.filter(x => x.m !== 'advance'), x => x.amt)) throw new Error('Money taken from the advance must be set against invoices');
+    const jl = tenders.map(x => x.m === 'cheque' ? { a: '1110', dr: x.amt, p: party, memo: 'Cheque ' + x.no } : x.m === 'advance' ? { a: '2400', dr: x.amt, p: party, memo: 'from advance' } : x.m === 'disc' ? { a: '4010', dr: x.amt, p: party, memo: 'Settlement discount' } : x.m === 'bankchg' ? { a: '6200', dr: x.amt, memo: 'Bank charges deducted by the bank — ' + F.pname(party) } : { a: x.acc, dr: x.amt });
+    if (allocated) jl.push({ a: '1200', cr: allocated, p: party }); if (advance) jl.push({ a: '2400', cr: advance, p: party });
+    tenders.filter(x => x.m === 'cheque').forEach(x => { const d = F.live('bnk_cheques').find(c => c.kind === 'received' && c.party === party && c.no === x.no && String(c.bank || '').toLowerCase() === String(x.bank || '').toLowerCase()); if (d && !F.ask('Cheque ' + x.no + (x.bank ? ' (' + x.bank + ')' : '') + ' from ' + F.pname(party) + ' is already recorded (' + (d.ref || '') + ', ' + F.m(d.amount) + ', ' + d.status + '). Record it again?')) throw new Error('Not posted — cheque ' + x.no + ' is already recorded'); });
+    const chqs = tenders.filter(x => x.m === 'cheque'), one = tenders.length === 1 ? tenders[0] : null;
+    const je = t.post({ date, narr: 'Receipt ' + no + ' from ' + F.pname(party) + (chqs.length ? ' — cheque' + (chqs.length > 1 ? 's ' : ' ') + chqs.map(c => c.no).join(', ') : ''), src, lines: jl });
+    const chq = chqs[0] ? { no: chqs[0].no, bank: chqs[0].bank, date: chqs[0].date } : null;
+    t.put('sal_receipts', { id, no, date, party, method: one ? one.m : 'mixed', acc: one && one.m === 'cash' ? one.acc : one && one.m === 'cheque' ? '1110' : one ? '2400' : '', chq, tenders, amount, adj, settled, alloc, advance, je: je.id, status: 'posted' });
+    chqs.forEach(c => t.put('bnk_cheques', { kind: 'received', party, no: c.no, bank: c.bank, chqDate: c.date, date, amount: c.amt, status: 'pending', receipt: id, ref: no, jes: [je.id] }));
+    t.audit('post', 'sal_receipts', no, F.m(amount) + (adj ? ' + adjustments ' + F.m(adj) : ''));
   }, 'Receipt posted').then(ok => { if (ok) { F.close(); F.render(); } });
-  F.act.rcPrint = id => { const r = F.get('sal_receipts', id); F.print('RECEIPT', partyHead(r.party, `Receipt: <b>${r.no}</b><br>Date: ${F.fd(r.date)}`) + `<p>Received with thanks the sum of <b>Rs ${F.m(r.amount)}</b> by ${r.method === 'cheque' ? 'cheque no ' + F.esc(r.chq.no) + ' (' + F.esc(r.chq.bank) + ', dated ' + F.fd(r.chq.date) + ')' : r.method === 'advance' ? 'adjustment of advance' : 'cash / bank transfer'}.</p>${(r.alloc || []).length ? '<table><tr><th>Invoice</th><th class="r">Amount</th></tr>' + r.alloc.map(a => `<tr><td>${a.no}</td><td class="r">${F.m(a.amt)}</td></tr>`).join('') + '</table>' : ''}${F.printExtras(r.amount)}<div class="sig"><div>Cashier</div><div></div><div>Authorised</div></div>`); };
-  F.act.rcCancel = id => { if (!F.ask('Cancel this receipt?')) return; F.run('rcc', t => { const r = F.get('sal_receipts', id); const c = F.rows('bnk_cheques').find(x => x.receipt === id); if (c && c.status !== 'pending') throw new Error('The cheque is already ' + c.status + '. Handle it on the Cheques screen.'); if (r.advance && -F.drBal({ p: r.party, a: '2400' }) < r.advance) throw new Error('The advance from this receipt was already used'); t.voidJe(r.je); if (c) t.put('bnk_cheques', Object.assign(F.clone(c), { status: 'cancelled' })); t.put('sal_receipts', Object.assign(F.clone(r), { status: 'cancelled' })); t.audit('cancel', 'sal_receipts', r.no); }, 'Receipt cancelled').then(() => F.render()); };
+  F.act.rcPrint = id => { const r = F.get('sal_receipts', id); F.print('RECEIPT', partyHead(r.party, `Receipt: <b>${r.no}</b><br>Date: ${F.fd(r.date)}`) + `<p>Received with thanks the sum of <b>Rs ${F.m(r.amount)}</b> by ${F.tenderText(r)}.</p>${(r.alloc || []).length ? '<table><tr><th>Invoice</th><th class="r">Amount</th></tr>' + r.alloc.map(a => `<tr><td>${a.no}</td><td class="r">${F.m(a.amt)}</td></tr>`).join('') + '</table>' : ''}${F.printExtras(r.amount)}<div class="sig"><div>Cashier</div><div></div><div>Authorised</div></div>`); };
+  F.act.rcCancel = id => { if (!F.ask('Cancel this receipt?')) return; F.run('rcc', t => { const r = F.get('sal_receipts', id); const cs = F.rows('bnk_cheques').filter(x => x.receipt === id && x.status !== 'cancelled'), c = null; cs.forEach(x => { if (x.status !== 'pending') throw new Error('Cheque ' + x.no + ' is already ' + x.status + '. Handle it on the Cheque desk.'); }); if (r.advance && -F.drBal({ p: r.party, a: '2400' }) < r.advance) throw new Error('The advance from this receipt was already used'); t.voidJe(r.je); cs.forEach(x => t.put('bnk_cheques', Object.assign(F.clone(x), { status: 'cancelled' }))); t.put('sal_receipts', Object.assign(F.clone(r), { status: 'cancelled' })); t.audit('cancel', 'sal_receipts', r.no); }, 'Receipt cancelled').then(() => F.render()); };
 
   /* ======================= SALES RETURNS ======================= */
   F.route('sreturns', {

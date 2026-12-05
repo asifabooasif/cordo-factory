@@ -103,7 +103,7 @@
   F.act.cbkSave = () => { const f = F.val('ck_f'), to = F.val('ck_t'); if (!/^\d+$/.test(f) || !/^\d+$/.test(to) || +to < +f || +to - +f > 500) return F.toast('Enter first and last leaf numbers (max 500 leaves)', 'err'); F.run('cbk', t => { const r = F.clone(F.get('sys_settings', 'chqbooks') || { id: 'chqbooks', books: [] }); r.books.push({ acc: F.val('ck_acc'), from: f, to: to.padStart(f.length, '0'), spoiled: [], active: true }); t.put('sys_settings', r); }, 'Cheque book added').then(ok => { if (ok) { F.close(); F.render(); } }); };
   F.act.cbkSpoil = v => { const [bi, l] = v.split('|'); F.run('cbks', t => { const r = F.clone(F.get('sys_settings', 'chqbooks')), b = r.books[+bi]; b.spoiled = b.spoiled || []; const i = b.spoiled.indexOf(l); if (i >= 0) b.spoiled.splice(i, 1); else b.spoiled.push(l); t.put('sys_settings', r); }, false).then(() => F.render()); };
   /* suggest the next leaf when paying by cheque */
-  const pn = F.act.payNew; F.act.payNew = pid => { pn(pid); const fill = () => { const n = F.nextLeaf(F.val('py_cacc')); if (n && F.$('py_cno')) F.$('py_cno').value = n; }; fill(); const s = F.$('py_cacc'); if (s) s.addEventListener('change', fill); };
+  /* (the next leaf is filled in by the payment lines — tender.js) */
 
   /* ---------- printing ---------- */
   F.act.cppSave = () => { const p = { id: 'chqprint', cross: F.chk('cp_cross') }; F.$$('.cpp').forEach(x => { const k = x.dataset.k; if (k === 'dgap' || k === 'wlen') p[k] = +x.value; else { const b = k.slice(0, -1); p[b] = p[b] || [0, 0]; p[b][k.endsWith('x') ? 0 : 1] = +x.value; } }); F.run('cpp', t => { t.put('sys_settings', p); }, 'Layout saved').then(() => F.render()); };

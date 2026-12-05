@@ -100,11 +100,24 @@
     const src = { t: 'bounce', id, no: c.no }, from = c.status === 'cleared' ? c.acc : (c.kind === 'received' ? '1110' : '2150');
     let L;
     if (c.status === 'endorsed') { const L2 = [{ a: '1200', dr: c.amount, p: c.party, memo: 'Endorsed cheque returned' }, { a: '2000', cr: c.amount, p: c.endorsedTo }]; if (ch) L2.push({ a: '1200', dr: ch, p: c.party }, { a: '2000', cr: ch, p: c.endorsedTo }); t.post({ date, narr: 'Endorsed cheque ' + c.no + ' returned by ' + F.pname(c.endorsedTo) + ' — ' + F.pname(c.party) + ' owes again', src: { t: 'bounce', id, no: c.no }, lines: L2 }); const rc = c.receipt && F.get('sal_receipts', c.receipt); if (rc) t.put('sal_receipts', Object.assign(F.clone(rc), { status: 'bounced' })); t.put('bnk_cheques', Object.assign(c, { status: 'bounced', bounced: date })); t.audit('bounce', 'bnk_cheques', c.no); return; }
-    if (doc) { const o = F.get('acc_journal', doc.je); L = o.lines.map(l => Object.assign({}, l, { dr: l.cr, cr: l.dr })).map(l => (l.a === '1110' || l.a === '2150') ? Object.assign(l, { a: from, p: from === c.acc ? '' : l.p }) : l); }
+    /* a receipt / payment made of several lines (cash + cheques…): only THIS cheque comes back — its amount is taken
+       off the invoices / bills it paid (latest first), then off the advance, the rest stays owed; the other lines stay paid */
+    const multi = doc && (doc.tenders || []).length > 1;
+    if (multi) {
+      let left = c.amount; const al = F.clone(doc.alloc || []), back = [];
+      for (let i = al.length - 1; i >= 0 && left > 0; i--) { const x = Math.min(left, al[i].amt); al[i].amt -= x; left -= x; back.push({ doc: al[i].doc, no: al[i].no, amt: x }); }
+      const fromAlloc = c.amount - left, recv = c.kind === 'received', advAcc = recv ? '2400' : '1260', ctl = recv ? '1200' : '2000';
+      const avail = recv ? -F.drBal({ p: c.party, a: '2400' }) : F.drBal({ p: c.party, a: '1260' }), fromAdv = Math.min(left, Math.max(0, Math.min(avail, doc.advance || 0))), rest = left - fromAdv;
+      L = recv ? [{ a: from, cr: c.amount, p: from === '1110' ? c.party : '' }] : [{ a: from, dr: c.amount, p: from === '2150' ? c.party : '' }];
+      if (fromAlloc + rest) L.push(recv ? { a: ctl, dr: fromAlloc + rest, p: c.party } : { a: ctl, cr: fromAlloc + rest, p: c.party });
+      if (fromAdv) L.push(recv ? { a: advAcc, dr: fromAdv, p: c.party } : { a: advAcc, cr: fromAdv, p: c.party });
+      t.put(recv ? 'sal_receipts' : 'pur_payments', Object.assign(F.clone(doc), { alloc: al.filter(a => a.amt > 0), advance: (doc.advance || 0) - fromAdv, bounced: (doc.bounced || []).concat([{ chq: id, no: c.no, amt: c.amount, date, back }]) }));
+    }
+    else if (doc) { const o = F.get('acc_journal', doc.je); L = o.lines.map(l => Object.assign({}, l, { dr: l.cr, cr: l.dr })).map(l => (l.a === '1110' || l.a === '2150') ? Object.assign(l, { a: from, p: from === c.acc ? '' : l.p }) : l); }
     else L = c.kind === 'received' ? [{ a: '1200', dr: c.amount, p: c.party }, { a: from, cr: c.amount, p: from === '1110' ? c.party : '' }] : [{ a: from, dr: c.amount, p: from === '2150' ? c.party : '' }, { a: '2000', cr: c.amount, p: c.party }];
     if (ch) { const bank = c.acc || (F.cashBank().find(a => a.kind === 'bank') || {}).code; if (c.kind === 'received' && F.chk('cb_rech')) L.push({ a: '1200', dr: ch, p: c.party }, { a: bank, cr: ch }); else L.push({ a: '6200', dr: ch }, { a: bank, cr: ch }); }
     t.post({ date, narr: 'Cheque ' + c.no + ' returned unpaid — ' + F.pname(c.party), src, lines: L });
-    if (doc) t.put(c.receipt ? 'sal_receipts' : 'pur_payments', Object.assign(F.clone(doc), { status: 'bounced' }));
+    if (doc && !multi) t.put(c.receipt ? 'sal_receipts' : 'pur_payments', Object.assign(F.clone(doc), { status: 'bounced' }));
     t.put('bnk_cheques', Object.assign(c, { status: 'bounced', bounced: date })); t.audit('bounce', 'bnk_cheques', c.no);
   }, 'Cheque marked returned').then(ok => { if (ok) { F.close(); F.render(); } });
 
