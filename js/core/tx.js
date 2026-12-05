@@ -55,7 +55,9 @@
       note(h) { T.notes.push(h); }, warn(h) { T.warns.push(h); },
       put(col, rec) { if (!rec.id) rec.id = F.uid(); const i = ops.findIndex(o => o.col === col && !o.del && o.rec.id === rec.id); if (i >= 0) ops[i].rec = rec; else ops.push({ col, rec }); return rec; },
       del(col, id) { ops.push({ col, id, del: true }); },
-      no(p) { const c = F.get('sys_counters', p); ctr[p] = (ctr[p] != null ? ctr[p] : ((c && c.n) || 0)) + 1; return p + '-' + String(ctr[p]).padStart(5, '0'); },
+      /* next number for a prefix — never below the highest number already used (records brought from the old
+         system or a backup keep their codes, e.g. EMP-00001, while the counter may still be at 0) */
+      no(p) { const c = F.get('sys_counters', p); if (ctr[p] == null) ctr[p] = Math.max((c && c.n) || 0, F.maxUsedNo ? F.maxUsedNo(p) : 0); ctr[p]++; return p + '-' + String(ctr[p]).padStart(5, '0'); },
       audit(action, col, ref, summary) { T.put('sys_audit', { at: new Date().toISOString(), user: F.user || '', action, col, ref: ref || '', summary: summary || '' }); },
 
       /* ---- journal ---- */
