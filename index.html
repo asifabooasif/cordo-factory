@@ -90,6 +90,7 @@
 <script src="js/modules/docflow.js"></script>
 <script src="js/modules/codes.js"></script>
 <script src="js/modules/share.js"></script>
+<script src="js/modules/party360.js"></script>
 <script src="js/modules/usage.js"></script>
 <script src="js/modules/nav.js"></script>
   <script>F.boot(); if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").then(r => { r.addEventListener("updatefound", () => { const w = r.installing; w && w.addEventListener("statechange", () => { if (w.state === "activated" && navigator.serviceWorker.controller) { const t = document.createElement("div"); t.className = "toast ok"; t.style.cursor = "pointer"; t.textContent = "A new version is ready — click here to reload"; t.onclick = () => location.reload(); (document.getElementById("toasts") || document.body).appendChild(t); } }); }); }).catch(() => {});</script>

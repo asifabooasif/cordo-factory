@@ -25,7 +25,7 @@
   const ask0 = F.assistant;   // the original answer engine
   const H = [];
   const btn = (label, js) => `<button class="btn sm" data-act="asDo" data-id="${esc(js)}">${esc(label)}</button>`;
-  const bdue = b => (F.get('pur_bills', b.id) || {}).due || b.date;
+  const bdue = b => F.docDueDate(F.get('pur_bills', b.id) || b);
   const DO = { 'go': r => F.go(r), 'inv': () => { F.go('invoices'); setTimeout(() => F.act.invNew(), 80); }, 'alloc': () => F.go('alloc'), 'job': id => F.act.jobView(id), 'led': id => { location.hash = '#/ledgers?p=' + id; }, 'dep': () => F.go('assets'), 'misc': () => F.go('misc'), 'po': () => { F.go('porders'); setTimeout(() => F.act.poNew(), 80); } };
   F.act.asDo = v => { const [k, a] = v.split(':'); (DO[k] || (() => F.go(k)))(a); };
 
@@ -36,7 +36,7 @@
     const L = F.lines().filter(l => l.date > F.addDays(t, -30) && l.date <= t && F.cashBank().some(a => a.code === l.a)), outflow = F.sum(L, l => l.cr), inflow = F.sum(L, l => l.dr), net = (inflow - outflow) / 30;
     if (net < 0 && cash > 0) { const days = Math.round(cash / -net); add(days < 30 ? 3 : days < 60 ? 2 : 1, '💸', 'Cash lasts about ' + days + ' days', 'Last 30 days: in ' + m(inflow) + ', out ' + m(outflow) + '. At that pace cash and bank (' + m(cash) + ') run out in ~' + days + ' days.', btn('Cash & bank', 'go:cashbank')); }
     if (cash < 0) add(3, '⛔', 'Cash / bank is negative', 'Total ' + m(cash) + '. A receipt or bank entry is probably missing.', btn('Cash & bank', 'go:cashbank'));
-    const od = []; F.rows('mst_parties').filter(p => p.type !== 'supplier').forEach(p => { const inv = F.openInvoices(p.id).filter(i => F.addDays(i.date, p.creditDays || 30) < t); if (inv.length) od.push([p, F.sum(inv, i => i.due), inv[0].date]); }); od.sort((a, b) => b[1] - a[1]);
+    const od = []; F.rows('mst_parties').filter(p => p.type !== 'supplier').forEach(p => { const inv = F.openInvoices(p.id).filter(i => i.dueDate < t); if (inv.length) od.push([p, F.sum(inv, i => i.due), inv[0].date]); }); od.sort((a, b) => b[1] - a[1]);
     if (od.length) add(2, '🏪', od.length + ' customers are overdue — ' + m(F.sum(od, x => x[1])), od.slice(0, 4).map(x => esc(x[0].name) + ' ' + m(x[1]) + ' (since ' + F.fd(x[2]) + ')').join(' · '), btn('Ledger of ' + od[0][0].name, 'led:' + od[0][0].id));
     const cq = F.live('bnk_cheques').filter(c => F.chqOpen(c) && c.chqDate <= F.addDays(t, 7)); if (cq.length) { const rin = cq.filter(c => c.kind === 'received'), iss = cq.filter(c => c.kind === 'issued'); add(cq.some(c => c.chqDate < t) ? 3 : 2, '🧾', cq.length + ' cheques due within 7 days', (rin.length ? 'To deposit ' + m(F.sum(rin, c => c.amount)) + '. ' : '') + (iss.length ? 'Our cheques to be paid by the bank ' + m(F.sum(iss, c => c.amount)) + ' — keep the money in the bank.' : ''), btn('Cheque desk', 'go:cheques')); }
     const bd = F.rows('mst_parties').filter(p => p.type !== 'customer').flatMap(p => F.openBills(p.id)).filter(b => bdue(b) <= F.addDays(t, 7)); if (bd.length) add(2, '🏭', bd.length + ' supplier bills due within 7 days — ' + m(F.sum(bd, b => b.due)), 'Earliest due ' + F.fd(bd.map(bdue).sort()[0]) + '.', btn('Supplier payments', 'go:payments'));

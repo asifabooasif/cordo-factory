@@ -10,6 +10,10 @@
   const SEC = [['acc', 'Cash, bank & other balances'], ['cust', 'Customers owe us'], ['supp', 'We owe suppliers'], ['stock', 'Stock on hand'], ['emp', 'Staff advances & loans'], ['chq', 'Cheques in hand / issued']];
   const ob = () => (F.get('sys_settings', 'opening') || { id: 'opening', sections: {} });
   const skuOf = s => s ? s.split('|') : ['', ''];
+  const dueOf = (p, d) => { const x = F.party(p) || {}; return x.creditDays ? F.addDays(d, x.creditDays) : d; };
+  /* advance lines (customer overpaid / we paid a supplier in advance) */
+  const advLine = (sec, p, v) => sec === 'cust' ? { a: '2400', cr: v, p, memo: 'Opening — paid in advance / overpaid' } : { a: '1260', dr: v, p, memo: 'Opening — paid in advance' };
+  const lineOk = r => { if (!r.p) throw new Error('Each line needs a customer / supplier'); { const od = F.setting('openingDate'); if (od && r.d && r.d > od) throw new Error(F.pname(r.p) + (r.ref ? ' ' + r.ref : '') + ': dated ' + F.fd(r.d) + ', after the opening date ' + F.fd(od) + '. Enter it as a normal ' + (F.party(r.p) && F.party(r.p).type === 'supplier' ? 'bill' : 'invoice') + ' instead, or move the opening date.'); } if (!(r.amt > 0) && !(r.adv > 0)) throw new Error(F.pname(r.p) + ': enter the amount still open or the amount paid in advance'); };
   const BLOCK = ['1200', '1110', '1260', '2000', '2150', '2400', '1250', '1255', '2200', '2210', '1300', '1310', '1320', '5291', '3200', '2050'];
 
   F.route('opening', {
@@ -46,15 +50,18 @@
       const docs = F.rows(col).filter(d => d.opening && d.status !== 'cancelled'), used = new Set(), keyOf = (p, amt, d, ref) => [p, amt, d, ref || ''].join('|');
       const docKey = d => keyOf(d.party, d.total, d.date, d.ref != null && d.ref !== '' ? d.ref : (d.no.split(' ').slice(1).join(' ') || ''));
       const L2 = []; let n = docs.length;
-      rows.forEach(r => { if (!r.p || !(r.amt > 0)) throw new Error('Each line needs a party and an amount'); const d = /^\d{4}-\d\d-\d\d$/.test(r.d || '') ? r.d : date, hit = docs.find(x => !used.has(x.id) && docKey(x) === keyOf(r.p, r.amt, d, r.ref)); if (hit) { used.add(hit.id); return; }
+      rows.forEach(r => { lineOk(r); if (!(r.amt > 0)) return; const d = /^\d{4}-\d\d-\d\d$/.test(r.d || '') ? r.d : date, hit = docs.find(x => !used.has(x.id) && docKey(x) === keyOf(r.p, r.amt, d, r.ref)); if (hit) { used.add(hit.id); return; }
         const id = F.uid(), no = 'OB-' + (sec === 'cust' ? 'INV' : 'BILL') + '-' + String(++n).padStart(3, '0') + (r.ref ? ' ' + r.ref : '');
-        if (sec === 'cust') { L2.push({ a: acc, dr: r.amt, p: r.p, memo: no }); t.put(col, { id, no, ref: r.ref || '', date: d, due: d, party: r.p, lines: [], gross: r.amt, disc: 0, net: r.amt, vat: 0, total: r.amt, opening: true, status: 'posted' }); }
-        else { L2.push({ a: acc, cr: r.amt, p: r.p, memo: no }); t.put(col, { id, no, ref: r.ref || '', date: d, due: d, party: r.p, lines: [], exp: [], vat: 0, total: r.amt, opening: true, status: 'posted' }); } });
+        if (sec === 'cust') { L2.push({ a: acc, dr: r.amt, p: r.p, memo: no }); t.put(col, { id, no, ref: r.ref || '', date: d, due: dueOf(r.p, d), party: r.p, lines: [], gross: r.amt, disc: 0, net: r.amt, vat: 0, total: r.amt, opening: true, status: 'posted' }); }
+        else { L2.push({ a: acc, cr: r.amt, p: r.p, memo: no }); t.put(col, { id, no, ref: r.ref || '', date: d, due: dueOf(r.p, d), party: r.p, lines: [], exp: [], vat: 0, total: r.amt, opening: true, status: 'posted' }); } });
       docs.filter(x => !used.has(x.id)).forEach(x => { if (F.docPaid(kind, x.id)) throw new Error(x.no + ' (' + F.pname(x.party) + ' ' + F.m(x.total) + ') already has ' + (sec === 'cust' ? 'receipts' : 'payments') + ' matched to it, so it cannot be removed or changed. Keep that line as it is; add a new line for any difference.'); t.put(col, Object.assign(F.clone(x), { status: 'cancelled' })); L2.push(sec === 'cust' ? { a: acc, cr: x.total, p: x.party, memo: 'removed ' + x.no } : { a: acc, dr: x.total, p: x.party, memo: 'removed ' + x.no }); });
+      { const aa = sec === 'cust' ? '2400' : '1260', sg = sec === 'cust' ? -1 : 1, was = {}, now = {}; (prev.jes || [prev.je]).forEach(j => { const e = F.get('acc_journal', j); if (e && !e.void) (e.lines || []).filter(l => l.a === aa && l.p).forEach(l => { was[l.p] = (was[l.p] || 0) + sg * ((l.dr || 0) - (l.cr || 0)); }); });
+        rows.forEach(r => { if (r.adv > 0) now[r.p] = (now[r.p] || 0) + r.adv; });
+        new Set(Object.keys(was).concat(Object.keys(now))).forEach(p => { const d = (now[p] || 0) - (was[p] || 0); if (!d) return; if (d > 0) L2.push(advLine(sec, p, d)); else { const x = advLine(sec, p, -d); L2.push(x.cr ? { a: x.a, dr: x.cr, p, memo: 'Opening advance reduced' } : { a: x.a, cr: x.dr, p, memo: 'Opening advance reduced' }); } }); }
       const net2 = F.sum(L2, l => (l.dr || 0) - (l.cr || 0)); if (!L2.length) throw new Error('Nothing changed in this step');
       L2.push(net2 > 0 ? { a: '3200', cr: net2 } : { a: '3200', dr: -net2 });
       const je2 = t.post({ date, narr: 'Opening balances — ' + SEC.find(x => x[0] === sec)[1] + ' (correction)', src: { t: 'opening', id: 'OB-' + sec + '-' + F.uid().slice(-4), no: 'OB-' + sec }, lines: L2 });
-      o.sections[sec] = { je: prev.je, jes: (prev.jes || [prev.je]).concat(je2.id), rows, total: F.sum(rows, r => r.amt || 0), at: new Date().toISOString() };
+      o.sections[sec] = { je: prev.je, jes: (prev.jes || [prev.je]).concat(je2.id), rows, total: F.sum(rows, r => (r.amt || 0) - (r.adv || 0)), at: new Date().toISOString() };
       t.put('sys_settings', o); t.audit('opening', 'acc_journal', sec, 'correction ' + F.m(Math.abs(net2))); return;
     }
     /* take back the previous posting of this section */
@@ -68,10 +75,10 @@
     const src = { t: 'opening', id: 'OB-' + sec, no: 'OB-' + sec }, L = [];
     if (sec === 'acc') rows.forEach(r => { if (!r.a) throw new Error('Choose the account on every line'); L.push({ a: r.a, dr: r.dr || 0, cr: r.cr || 0 }); });
     if (sec === 'cust' || sec === 'supp') rows.forEach((r, i) => {
-      if (!r.p || !(r.amt > 0)) throw new Error('Each line needs a party and an amount');
+      lineOk(r); if (r.adv > 0) L.push(advLine(sec, r.p, r.adv)); if (!(r.amt > 0)) return;
       const id = F.uid(), no = 'OB-' + (sec === 'cust' ? 'INV' : 'BILL') + '-' + String(i + 1).padStart(3, '0') + (r.ref ? ' ' + r.ref : ''), d = /^\d{4}-\d\d-\d\d$/.test(r.d || '') ? r.d : date;
-      if (sec === 'cust') { L.push({ a: '1200', dr: r.amt, p: r.p, memo: no }); t.put('sal_invoices', { id, no, date: d, due: d, party: r.p, lines: [], gross: r.amt, disc: 0, net: r.amt, vat: 0, total: r.amt, opening: true, status: 'posted' }); }
-      else { L.push({ a: '2000', cr: r.amt, p: r.p, memo: no }); t.put('pur_bills', { id, no, ref: r.ref || '', date: d, due: d, party: r.p, lines: [], exp: [], vat: 0, total: r.amt, opening: true, status: 'posted' }); }
+      if (sec === 'cust') { L.push({ a: '1200', dr: r.amt, p: r.p, memo: no }); t.put('sal_invoices', { id, no, ref: r.ref || '', date: d, due: dueOf(r.p, d), party: r.p, lines: [], gross: r.amt, disc: 0, net: r.amt, vat: 0, total: r.amt, opening: true, status: 'posted' }); }
+      else { L.push({ a: '2000', cr: r.amt, p: r.p, memo: no }); t.put('pur_bills', { id, no, ref: r.ref || '', date: d, due: dueOf(r.p, d), party: r.p, lines: [], exp: [], vat: 0, total: r.amt, opening: true, status: 'posted' }); }
     });
     if (sec === 'stock') rows.forEach(r => { if (!r.sku || !(r.qty > 0) || !(r.rate > 0)) throw new Error('Each stock line needs item, quantity and cost'); const [item, variant] = skuOf(r.sku), v = Math.round(r.qty * r.rate); t.in({ date, item, variant, qty: r.qty, value: v, type: 'opening', src: { t: 'opening', id: 'OB-stock', no: 'OB-stock' } }); L.push({ a: F.stockAcc(item), dr: v, it: item }); });
     if (sec === 'emp') rows.forEach(r => { if (!r.e) throw new Error('Choose the employee'); if (r.adv) L.push({ a: '1250', dr: r.adv, e: r.e }); if (r.loan) { L.push({ a: '1255', dr: r.loan, e: r.e }); t.put('pay_loans', { emp: r.e, date, amount: r.loan, inst: r.inst || r.loan, status: 'active', opening: true }); } });

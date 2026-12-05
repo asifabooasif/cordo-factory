@@ -12,7 +12,7 @@
   const today = F.today;
   const BLOCK = ['1200', '1110', '1260', '2000', '2150', '2400', '1250', '1255', '2200', '2210', '1300', '1310', '1320', '5291', '2050'];
   const vAccItems = () => F.accItems(a => !BLOCK.includes(a.code) && a.kind !== 'cash' && a.kind !== 'bank');
-  const KIND = { payment: 'Payment / expense', receipt: 'Receipt (other income)', contra: 'Transfer (contra)' };
+  const KIND = { payment: 'Payment / expense', receipt: 'Receipt (other income)', contra: 'Transfer (contra)', setoff: 'Set-off (customer ⇄ supplier)' };
 
   /* ======================= VOUCHERS ======================= */
   F.route('vouchers', {
@@ -95,28 +95,45 @@
     Object.assign(c, { status: 'cleared', cleared: date, acc, jes: (c.jes || []).concat(je.id) }); t.put('bnk_cheques', c); t.audit('clear', 'bnk_cheques', c.no);
   }, 'Cheque cleared').then(ok => { if (ok) { F.close(); F.render(); } });
   F.act.chqBounce = id => { const c = F.get('bnk_cheques', id); F.modal('Cheque ' + c.no + ' returned', `<div class="row2">${F.fld('Date', F.inp('cb_d', today(), { type: 'date' }))}${F.fld('Bank charges (Rs)', F.inp('cb_ch', '', { type: 'number' }))}</div>${c.kind === 'received' ? '<label class="sm"><input type="checkbox" id="cb_rech" checked> Recover the bank charges from the customer</label>' : ''}<p class="muted sm">The ${c.kind === 'received' ? 'customer owes the amount again and the invoices it paid become unpaid' : 'supplier is owed the amount again'}.</p>`, `<button class="btn" data-act="close">Cancel</button><button class="btn p d" data-act="chqBounceGo" data-id="${id}">Post</button>`); };
+  /* take a returned cheque's amount back off the receipt / payment it was part of:
+     off the invoices / bills it paid (latest first), then off the advance it created; the rest stays owed */
+  const cut = (doc, amt, recv, chqId, chqNo, date) => {
+    let left = amt; const al = F.clone(doc.alloc || []), back = [];
+    for (let i = al.length - 1; i >= 0 && left > 0; i--) { const x = Math.min(left, al[i].amt); al[i].amt -= x; left -= x; back.push({ doc: al[i].doc, no: al[i].no, amt: x }); }
+    const fromAlloc = amt - left, ctl = recv ? '1200' : '2000', adv = recv ? '2400' : '1260';
+    const avail = recv ? -F.drBal({ p: doc.party, a: '2400' }) : F.drBal({ p: doc.party, a: '1260' }), fromAdv = Math.min(left, Math.max(0, Math.min(avail, doc.advance || 0))), rest = left - fromAdv, lines = [];
+    if (fromAlloc + rest) lines.push(recv ? { a: ctl, dr: fromAlloc + rest, p: doc.party, memo: 'cheque ' + chqNo + ' returned' } : { a: ctl, cr: fromAlloc + rest, p: doc.party, memo: 'cheque ' + chqNo + ' returned' });
+    if (fromAdv) lines.push(recv ? { a: adv, dr: fromAdv, p: doc.party, memo: 'cheque ' + chqNo + ' returned' } : { a: adv, cr: fromAdv, p: doc.party, memo: 'cheque ' + chqNo + ' returned' });
+    return { lines, doc: Object.assign(F.clone(doc), { alloc: al.filter(x => x.amt > 0), advance: (doc.advance || 0) - fromAdv, bounced: (doc.bounced || []).concat([{ chq: chqId, no: chqNo, amt, date, back }]) }) };
+  };
+  /* a returned-cheque charge put on a customer / supplier becomes a small document, so later receipts / payments match it */
+  const chargeDoc = (t, recv, party, amt, date, chqNo, je) => { const id = F.uid(), no = t.no(recv ? 'CHG' : 'SCHG'), base = { id, no, ref: 'Cheque ' + chqNo + ' returned', date, due: date, party, lines: [], vat: 0, total: amt, charge: true, je, status: 'posted' };
+    t.put(recv ? 'sal_invoices' : 'pur_bills', recv ? Object.assign(base, { gross: amt, disc: 0, net: amt }) : Object.assign(base, { exp: [] })); };
   F.act.chqBounceGo = id => F.run('cb', t => {
     const c = F.clone(F.get('bnk_cheques', id)), date = F.val('cb_d'), ch = F.c(F.val('cb_ch')), doc = c.receipt ? F.get('sal_receipts', c.receipt) : c.payment ? F.get('pur_payments', c.payment) : null;
     const src = { t: 'bounce', id, no: c.no }, from = c.status === 'cleared' ? c.acc : (c.kind === 'received' ? '1110' : '2150');
-    let L;
-    if (c.status === 'endorsed') { const L2 = [{ a: '1200', dr: c.amount, p: c.party, memo: 'Endorsed cheque returned' }, { a: '2000', cr: c.amount, p: c.endorsedTo }]; if (ch) L2.push({ a: '1200', dr: ch, p: c.party }, { a: '2000', cr: ch, p: c.endorsedTo }); t.post({ date, narr: 'Endorsed cheque ' + c.no + ' returned by ' + F.pname(c.endorsedTo) + ' — ' + F.pname(c.party) + ' owes again', src: { t: 'bounce', id, no: c.no }, lines: L2 }); const rc = c.receipt && F.get('sal_receipts', c.receipt); if (rc) t.put('sal_receipts', Object.assign(F.clone(rc), { status: 'bounced' })); t.put('bnk_cheques', Object.assign(c, { status: 'bounced', bounced: date })); t.audit('bounce', 'bnk_cheques', c.no); return; }
-    /* a receipt / payment made of several lines (cash + cheques…): only THIS cheque comes back — its amount is taken
-       off the invoices / bills it paid (latest first), then off the advance, the rest stays owed; the other lines stay paid */
-    const multi = doc && (doc.tenders || []).length > 1;
-    if (multi) {
-      let left = c.amount; const al = F.clone(doc.alloc || []), back = [];
-      for (let i = al.length - 1; i >= 0 && left > 0; i--) { const x = Math.min(left, al[i].amt); al[i].amt -= x; left -= x; back.push({ doc: al[i].doc, no: al[i].no, amt: x }); }
-      const fromAlloc = c.amount - left, recv = c.kind === 'received', advAcc = recv ? '2400' : '1260', ctl = recv ? '1200' : '2000';
-      const avail = recv ? -F.drBal({ p: c.party, a: '2400' }) : F.drBal({ p: c.party, a: '1260' }), fromAdv = Math.min(left, Math.max(0, Math.min(avail, doc.advance || 0))), rest = left - fromAdv;
-      L = recv ? [{ a: from, cr: c.amount, p: from === '1110' ? c.party : '' }] : [{ a: from, dr: c.amount, p: from === '2150' ? c.party : '' }];
-      if (fromAlloc + rest) L.push(recv ? { a: ctl, dr: fromAlloc + rest, p: c.party } : { a: ctl, cr: fromAlloc + rest, p: c.party });
-      if (fromAdv) L.push(recv ? { a: advAcc, dr: fromAdv, p: c.party } : { a: advAcc, cr: fromAdv, p: c.party });
-      t.put(recv ? 'sal_receipts' : 'pur_payments', Object.assign(F.clone(doc), { alloc: al.filter(a => a.amt > 0), advance: (doc.advance || 0) - fromAdv, bounced: (doc.bounced || []).concat([{ chq: id, no: c.no, amt: c.amount, date, back }]) }));
+    let L, chCust = 0, chSupp = 0;
+    if (c.status === 'endorsed') {
+      /* customer side: the receipt that brought the cheque in */
+      const rc = c.receipt && F.get('sal_receipts', c.receipt), L2 = [];
+      if (rc && rc.status !== 'bounced') { const x = cut(rc, c.amount, true, id, c.no, date); L2.push(...x.lines); t.put('sal_receipts', (rc.tenders || []).length > 1 ? x.doc : Object.assign(F.clone(rc), { status: 'bounced' })); }
+      else L2.push({ a: '1200', dr: c.amount, p: c.party, memo: 'Endorsed cheque returned' });
+      /* supplier side: the payment that passed the cheque on */
+      const py = F.live('pur_payments').find(x => (x.tenders || []).some(y => y.m === 'endorse' && y.chq === id)) || (c.endorsedPay && F.get('pur_payments', c.endorsedPay));
+      if (py && py.status !== 'bounced') { const x = cut(py, c.amount, false, id, c.no, date); L2.push(...x.lines); t.put('pur_payments', (py.tenders || []).length > 1 ? x.doc : Object.assign(F.clone(py), { status: 'bounced' })); }
+      else L2.push({ a: '2000', cr: c.amount, p: c.endorsedTo });
+      if (ch) { L2.push({ a: '1200', dr: ch, p: c.party, memo: 'return charge' }, { a: '2000', cr: ch, p: c.endorsedTo, memo: 'return charge' }); chCust = ch; chSupp = ch; }
+      const je = t.post({ date, narr: 'Endorsed cheque ' + c.no + ' returned by ' + F.pname(c.endorsedTo) + ' — ' + F.pname(c.party) + ' owes again', src, lines: L2 });
+      if (chCust) chargeDoc(t, true, c.party, chCust, date, c.no, je.id); if (chSupp) chargeDoc(t, false, c.endorsedTo, chSupp, date, c.no, je.id);
+      t.put('bnk_cheques', Object.assign(c, { status: 'bounced', bounced: date })); t.audit('bounce', 'bnk_cheques', c.no); return;
     }
+    const multi = doc && (doc.tenders || []).length > 1, recv = c.kind === 'received';
+    if (multi) { const x = cut(doc, c.amount, recv, id, c.no, date); L = (recv ? [{ a: from, cr: c.amount, p: from === '1110' ? c.party : '' }] : [{ a: from, dr: c.amount, p: from === '2150' ? c.party : '' }]).concat(x.lines); t.put(recv ? 'sal_receipts' : 'pur_payments', x.doc); }
     else if (doc) { const o = F.get('acc_journal', doc.je); L = o.lines.map(l => Object.assign({}, l, { dr: l.cr, cr: l.dr })).map(l => (l.a === '1110' || l.a === '2150') ? Object.assign(l, { a: from, p: from === c.acc ? '' : l.p }) : l); }
-    else L = c.kind === 'received' ? [{ a: '1200', dr: c.amount, p: c.party }, { a: from, cr: c.amount, p: from === '1110' ? c.party : '' }] : [{ a: from, dr: c.amount, p: from === '2150' ? c.party : '' }, { a: '2000', cr: c.amount, p: c.party }];
-    if (ch) { const bank = c.acc || (F.cashBank().find(a => a.kind === 'bank') || {}).code; if (c.kind === 'received' && F.chk('cb_rech')) L.push({ a: '1200', dr: ch, p: c.party }, { a: bank, cr: ch }); else L.push({ a: '6200', dr: ch }, { a: bank, cr: ch }); }
-    t.post({ date, narr: 'Cheque ' + c.no + ' returned unpaid — ' + F.pname(c.party), src, lines: L });
+    else L = recv ? [{ a: '1200', dr: c.amount, p: c.party }, { a: from, cr: c.amount, p: from === '1110' ? c.party : '' }] : [{ a: from, dr: c.amount, p: from === '2150' ? c.party : '' }, { a: '2000', cr: c.amount, p: c.party }];
+    if (ch) { const bank = c.acc || (F.cashBank().find(a => a.kind === 'bank') || {}).code; if (recv && F.chk('cb_rech')) { L.push({ a: '1200', dr: ch, p: c.party, memo: 'return charge' }, { a: bank, cr: ch }); chCust = ch; } else L.push({ a: '6200', dr: ch }, { a: bank, cr: ch }); }
+    const je = t.post({ date, narr: 'Cheque ' + c.no + ' returned unpaid — ' + F.pname(c.party), src, lines: L });
+    if (chCust) chargeDoc(t, true, c.party, chCust, date, c.no, je.id);
     if (doc && !multi) t.put(c.receipt ? 'sal_receipts' : 'pur_payments', Object.assign(F.clone(doc), { status: 'bounced' }));
     t.put('bnk_cheques', Object.assign(c, { status: 'bounced', bounced: date })); t.audit('bounce', 'bnk_cheques', c.no);
   }, 'Cheque marked returned').then(ok => { if (ok) { F.close(); F.render(); } });

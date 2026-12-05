@@ -151,14 +151,18 @@
 
   /* ---------------- open items (invoice / bill allocation) ---------------- */
   /* paid amount of a document = sum of the allocations of live receipts / payments / returns / cheques */
-  F.docPaid = (kind, id) => {
-    let s = 0;
-    const src = kind === 'inv' ? ['sal_receipts', 'sal_returns', 'bnk_cheques', 'bnk_vouchers'] : ['pur_payments', 'pur_returns', 'bnk_cheques', 'bnk_vouchers'];
-    src.forEach(c => F.live(c).forEach(r => (r.alloc || []).forEach(a => { if (a.doc === id) s += a.amt; })));
-    return s;
-  };
-  F.openInvoices = pid => F.live('sal_invoices').filter(i => i.party === pid).map(i => Object.assign({}, i, { due: i.total - F.docPaid('inv', i.id) })).filter(i => i.due > 0).sort((a, b) => a.date.localeCompare(b.date));
-  F.openBills = pid => F.live('pur_bills').filter(i => i.party === pid).map(i => Object.assign({}, i, { due: i.total - F.docPaid('bill', i.id) })).filter(i => i.due > 0).sort((a, b) => a.date.localeCompare(b.date));
+  /* paid / settled per document — one pass over every allocation, rebuilt when data changes */
+  let PX = null, PXv = -1;
+  const paidIdx = () => { if (PX && PXv === F.dver()) return PX; const m = { inv: {}, bill: {} };
+    ['sal_receipts', 'sal_returns'].forEach(c => F.live(c).forEach(r => (r.alloc || []).forEach(a => { m.inv[a.doc] = (m.inv[a.doc] || 0) + a.amt; })));
+    ['pur_payments', 'pur_returns'].forEach(c => F.live(c).forEach(r => (r.alloc || []).forEach(a => { m.bill[a.doc] = (m.bill[a.doc] || 0) + a.amt; })));
+    ['bnk_cheques', 'bnk_vouchers'].forEach(c => F.live(c).forEach(r => (r.alloc || []).forEach(a => { m.inv[a.doc] = (m.inv[a.doc] || 0) + a.amt; m.bill[a.doc] = (m.bill[a.doc] || 0) + a.amt; })));
+    PX = m; PXv = F.dver(); return m; };
+  F.docPaid = (kind, id) => (paidIdx()[kind === 'inv' ? 'inv' : 'bill'][id] || 0);
+  /* due date of a document: its own due date, else date + the party's credit days */
+  F.docDueDate = d => { if (d.dueDate) return d.dueDate; if (typeof d.due === 'string' && /^\d{4}-\d\d-\d\d$/.test(d.due) && !(d.opening && d.due === d.date)) return d.due; const p = F.party(d.party) || {}; return p.creditDays ? F.addDays(d.date, p.creditDays) : d.date; };
+  F.openInvoices = pid => F.live('sal_invoices').filter(i => i.party === pid).map(i => Object.assign({}, i, { dueDate: F.docDueDate(i), due: i.total - F.docPaid('inv', i.id) })).filter(i => i.due > 0).sort((a, b) => a.date.localeCompare(b.date));
+  F.openBills = pid => F.live('pur_bills').filter(i => i.party === pid).map(i => Object.assign({}, i, { dueDate: F.docDueDate(i), due: i.total - F.docPaid('bill', i.id) })).filter(i => i.due > 0).sort((a, b) => a.date.localeCompare(b.date));
   /* first-in-first-out allocation of an amount over open documents */
   F.fifo = (docs, amt) => { const out = []; docs.forEach(d => { if (amt <= 0) return; const x = Math.min(d.due, amt); if (x > 0) { out.push({ doc: d.id, no: d.no, amt: x }); amt -= x; } }); return out; };
 

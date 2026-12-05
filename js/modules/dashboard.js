@@ -71,7 +71,7 @@
       const ms = F.monthStart(), p = F.pnl(ms, today()), cash = F.sum(F.cashBank(), a => F.bal(a.code));
       const recv = F.drBal({ accs: ['1200', '2400'] }), pay = -F.drBal({ accs: ['2000', '1260'] });
       const due = F.live('bnk_cheques').filter(c => F.chqOpen(c) && c.chqDate <= F.addDays(today(), 7));
-      const od = F.live('sal_invoices').filter(i => i.due < today() && F.invStatus(i) !== 'paid');
+      const od = F.live('sal_invoices').filter(i => F.docDueDate(i) < today() && F.invStatus(i) !== 'paid');
       const low = F.rows('mst_items').filter(i => i.cat !== F.FG && i.min > 0 && i.active !== false && F.stock(i.id, '').qty <= i.min);
       const jobs = F.openJobs(), late = jobs.filter(j => j.due && j.due < today());
       const chk = F.checks(), errs = chk.filter(c => !c.ok && !c.warn), warns = chk.filter(c => !c.ok && c.warn);

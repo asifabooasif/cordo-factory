@@ -36,7 +36,7 @@
     if (ALv === F.dver() && AL) return AL;
     const t = F.today(), out = [];
     const due = F.live('bnk_cheques').filter(c => F.chqOpen(c) && c.chqDate <= F.addDays(t, 3)); if (due.length) out.push(['🏦', due.length + ' cheques due within 3 days (' + F.m(F.sum(due, c => c.amount)) + ')', 'cheques']);
-    const od = F.live('sal_invoices').filter(i => i.due < t && F.invStatus(i) !== 'paid'); if (od.length) out.push(['⏰', od.length + ' overdue invoices', 'invoices']);
+    const od = F.live('sal_invoices').filter(i => F.docDueDate(i) < t && F.invStatus(i) !== 'paid'); if (od.length) out.push(['⏰', od.length + ' overdue invoices', 'invoices']);
     const bd = F.live('pur_bills').filter(b => b.due <= F.addDays(t, 3) && F.billStatus(b) !== 'paid'); if (bd.length) out.push(['🧾', bd.length + ' supplier bills due within 3 days', 'bills']);
     const low = F.rows('mst_items').filter(i => i.cat !== F.FG && i.min > 0 && i.active !== false && F.stock(i.id, '').qty <= i.min); if (low.length) out.push(['📦', low.length + ' materials at re-order level', 'stock']);
     const late = F.openJobs().filter(j => j.due && j.due < t); if (late.length) out.push(['🏭', late.length + ' jobs past their due date', 'jobs']);

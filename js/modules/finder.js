@@ -45,7 +45,7 @@
   /* ---------- customers / suppliers ---------- */
   F.partyItems = type => F.rows('mst_parties').filter(p => p.active !== false && (!type || p.type === type || p.type === 'both')).sort((a, b) => a.name.localeCompare(b.name)).map(p => {
     const cb = p.type !== 'supplier' ? F.custBal(p.id) : 0, sb = p.type !== 'customer' ? F.suppBal(p.id) : 0, town = String(p.address || '').split(',').pop().trim();
-    const over = p.type !== 'supplier' && p.creditDays != null ? F.openInvoices(p.id).filter(x => F.addDays(x.date, p.creditDays || 0) < today()).length : 0;
+    const over = p.type !== 'supplier' && p.creditDays != null ? F.openInvoices(p.id).filter(x => x.dueDate < today()).length : 0;
     return { v: p.id, l: p.name, g: p.type === 'customer' ? 'Customers' : p.type === 'supplier' ? 'Suppliers' : 'Customer & supplier', k: (p.code || '') + ' ' + (p.phone || '') + ' ' + (p.address || '') + ' ' + (p.vatNo || ''), kind: 'party', img: thumb(p), ic: p.type === 'supplier' ? '🏭' : '🏪',
       tags: [[p.code || '', ''], town ? [town, ''] : null, p.phone ? [p.phone, ''] : null, over ? [over + ' overdue', 'bad'] : null, p.creditLimit && cb > p.creditLimit ? ['over limit', 'bad'] : null],
       r: cb ? F.m(Math.abs(cb)) + (cb > 0 ? ' Dr' : ' advance') : sb ? F.m(Math.abs(sb)) + (sb > 0 ? ' payable' : ' advance paid') : '0.00', r2: p.type === 'both' && cb && sb ? 'payable ' + F.m(sb) : (p.creditDays ? p.creditDays + ' days credit' : '') };

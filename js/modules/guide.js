@@ -69,6 +69,13 @@ On every line you see the cost, set the **profit % on cost** (or type the price 
 **Discount allowed / bank charges** (receipts) and **Discount received** (payments) clear the invoice or bill without money: discount allowed → 4010 Sales Discounts, bank charges the bank took → 6200 Bank Charges, discount received → 4130 Discounts Received.
 **Safety checks** — the same supplier invoice number from the same supplier, or the same customer cheque number entered again, asks before it is posted.
 **💬 WhatsApp** — on invoices and receipts (lists and View) and **💬 Remind** on customers: opens WhatsApp with the invoice, thank-you note or a payment reminder (balance and overdue invoices with days late) ready to send to the customer's phone.
+
+**🗂 Account Centre** (Sales → Account Centre, or click any customer / supplier name): balance, overdue, cheques, advance, credit-limit use, average days to pay, this year's sales; an ageing strip; tabs for open invoices / bills (receive or pay straight from there, or use the advance), statement for any dates (print, CSV), every document, cheques and a 12-month chart. A business that is both customer and supplier (type "Customer & supplier") shows both sides and the net.
+**⇄ Set-off** — clears what a customer owes us against what we owe the same business as a supplier (Dr 2000 / Cr 1200), matched to the oldest invoices and bills; cancel it from All documents.
+**Credit control** (Customers → Credit control): warn or block invoices / delivery notes for customers over their credit limit or with invoices overdue more than N days.
+**Ageing** (Reports → Receivables / Payables ageing): by due date (date + credit days) or by invoice / bill date, as a summary or every document, "as at" the To date.
+**Openings**: a customer who overpaid, or a supplier you paid in advance, goes in the last column of the Customers / Suppliers step. The due date of opening invoices and bills adds the party's credit days. Lines dated after the opening date are refused (enter them as normal invoices / bills).
+**Returned cheques**: an endorsed cheque that comes back re-opens the supplier bills it paid and the customer invoices; a charge put on the customer becomes a CHG document that later receipts clear; a re-presented cheque is matched to the oldest open invoices.
 **Sales return / credit note**: good goods back to stock at their cost; damaged goods stay in cost of sales.
 Printed documents never show cost or profit.
 

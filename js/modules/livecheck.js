@@ -49,7 +49,7 @@
     const col = sup ? 'pur_bills' : 'sal_invoices', kind = sup ? 'bill' : 'inv';
     const docs = F.live(col).filter(d => d.party === pid).sort((a, b) => b.date.localeCompare(a.date));
     const open = docs.map(d => ({ d, due: d.total - F.docPaid(kind, d.id) })).filter(x => x.due > 0);
-    const od = open.filter(x => x.d.due && x.d.due < td), odAmt = F.sum(od, x => x.due), oldest = od.length ? od.map(x => x.d.due).sort()[0] : '';
+    const od = open.filter(x => F.docDueDate(x.d) < td), odAmt = F.sum(od, x => x.due), oldest = od.length ? od.map(x => F.docDueDate(x.d)).sort()[0] : '';
     const pays = F.live(sup ? 'pur_payments' : 'sal_receipts').filter(r => r.party === pid).sort((a, b) => b.date.localeCompare(a.date))[0];
     const lim = p.creditLimit || 0, aft = after == null ? bal : after, over = !sup && lim && aft > lim;
     const daysOld = oldest ? Math.round((new Date(td) - new Date(oldest)) / 864e5) : 0;
