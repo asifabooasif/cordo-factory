@@ -1,0 +1,8 @@
+/* copies the web system (../index.html, css, js, icons, docs) into app/ so the installer works offline */
+const fs = require('fs'), path = require('path'), src = path.join(__dirname, '..'), dst = path.join(__dirname, 'app');
+fs.rmSync(dst, { recursive: true, force: true }); fs.mkdirSync(dst, { recursive: true });
+const cp = (a) => { const s = path.join(src, a), d = path.join(dst, a); if (!fs.existsSync(s)) return; if (fs.statSync(s).isDirectory()) { fs.mkdirSync(d, { recursive: true }); fs.readdirSync(s).forEach(x => cp(path.join(a, x))); } else fs.copyFileSync(s, d); };
+['index.html', 'manifest.json', 'css', 'js', 'icons', 'docs'].forEach(cp);
+/* no service worker inside the desktop app */
+const ix = path.join(dst, 'index.html'); fs.writeFileSync(ix, fs.readFileSync(ix, 'utf8').replace(/navigator\.serviceWorker\.register\([^)]*\)[^;]*;?/, ''));
+console.log('web app copied to', dst);

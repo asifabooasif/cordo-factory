@@ -1,0 +1,178 @@
+/* ============================================================================
+   USER GUIDE inside the system (System → User Guide). Same text as docs/USER-GUIDE.md.
+   ============================================================================ */
+(F => {
+  F.GUIDE = `# Lanka Factory ERP — User Guide
+
+> **Golden rule:** enter every transaction on the screen made for it, once. The system then keeps stock, jobs, wages, expenses and the ledger in agreement — and **Home → Books Check** proves it.
+
+## 1. The big picture
+- **Factory** — each factory has completely separate books. Switch with the box at the top.
+- **Money** is kept in cents, so totals never drift by rounding.
+- **Nothing is edited after posting.** "Cancel" posts the exact opposite entry on the same date. Inside a locked month nothing can be cancelled; post a correction in an open month.
+- **Every save is one unit.** A sale saves the invoice, the stock movement, the journal entry, the document number and the audit line together — or nothing at all.
+- **Ctrl+K** searches everything. **Alt+A** opens the Factory assistant (the glowing ✦ button). The 🔔 bell shows activity and alerts.
+
+## 2. Getting started (Setup Wizard)
+System → Setup Wizard lists every step with a tick that appears by itself:
+1. Factory details (Settings) — printed on documents. Add logo, colour, bank details and terms under *Print & documents*.
+2. Bring data from the old system (Data, Backup & Migration) — items with BOM and photos, colour packs, barcodes, customers, suppliers, employees, piece rates.
+3. Bank and cash accounts (Chart of Accounts → New account, choose *Cash / bank*).
+4. Materials, accessories, packing and **Miscellaneous** items (thread, glue, labels, cartons) with purchase prices and re-order levels.
+5. Articles: size run of one pack (e.g. 6,7,7,8,8,9 = 6 pairs), colours (one colour pack + barcode each), selling price per pack.
+6. BOM for each article — **per pair**, with wastage %. Miscellaneous items belong in the BOM so they leave stock when a job is issued.
+7. Operations & piece rates, and Finished-goods rules (which operations make a pair "finished").
+8. Customers, suppliers, employees; Working Days (weekly pattern + holidays).
+9. **Opening Balances** (see 3). 10. Books Check — everything green.
+
+## 3. Opening balances
+Accounting → Opening Balances is one guided page.
+- **Books start on**: pick the date — it saves by itself (fixed once something is posted; *Clear all openings* takes everything back as drafts).
+- **Steps** on the left, each showing *not started*, *draft* or *posted* with its total: Cash & bank (every cash box and bank account is listed — just type the balances), Customers owe us, We owe suppliers, Stock on hand, Staff advances & loans, Cheques not yet cleared, Fixed assets, Bank loans, Other balances (deposits, VAT, accrued expenses, EPF payable…).
+- Type a customer or supplier that does not exist yet and choose **Add "…" as a new customer** — it is created on the spot.
+- What you type is kept when you move between steps; **Save draft** keeps it for later; **Post this step** posts it. Posting a step again corrects it: customers and suppliers are corrected line by line, so receipts and payments already matched to unchanged lines stay.
+- The **opening balance sheet** on the left shows what the factory owns, what it owes and the owner's capital. When every step is in, press **Finish: move … to Owner capital**.
+
+## 4. Buying
+Purchase Order (optional, no posting) → **GRN** (stock in at PO rate: Dr 1300 / Cr 2050) → **Supplier bill** "From GRN" (clears 2050; price difference goes to stock or 5310) → **Supplier payment**.
+A **direct bill** can mix stock lines and expense lines (transport, repairs, outsourced work) and tag the factory lines to jobs.
+Payment methods: cash / bank, our cheque (2150 until presented), **endorse customer cheques in hand**, or apply an advance. Anything not allocated to bills becomes an advance to the supplier (1260).
+Purchase return: stock out at average cost, supplier debited at the bill rate, difference to 5310.
+
+## 5. Making slippers (jobs)
+1. **New job** — articles × colour packs. You see every material, quantity, stock and value before anything is posted; untick or change quantities for this job only. Materials move to the job's WIP (Dr 1310 / Cr 1300).
+2. **Daily Production** — worker × job × article × operation × pairs. Wages accrue at once (Dr 5110 / Cr 2210 to the worker) and are charged to the job.
+3. **Job Cost Allocation** — every factory cost (electricity, rent, daily wages, salaries of production staff, repairs, transport-in, depreciation of machines) posts to its own account; here you tag it to jobs: one job, split by %, by amount, or all open jobs by pairs. Allocations must total 100%. You can also tag on the voucher, bill or payroll run itself. Administration, selling and finance costs can never be job cost.
+4. **Release finished goods** — the "Daily progress" tab shows finished pairs per article (all operations done) and how many are ready to release. Released packs enter stock at the job's provisional cost per pair (Dr 1320 / Cr 1310); you can print the 24-per-A4 labels right away.
+5. **Complete job** — the remaining WIP is spread over the pairs released: packs still in stock take their share; the share of packs already sold goes to 5390. The cost per pair is now final. Re-open undoes the completion.
+Cost sheet tabs: Cost sheet · Daily progress · Materials vs BOM (usage variance) · Labour & overhead · Releases · WIP ledger. Print the cost sheet any time.
+
+## 5b. Production processes, piece rates and automatic finished goods
+- **Operation list** — every work done in the factory (Cutting, Upper stitching, Sole pasting, Strap fixing, Packing…) with a suggested rate.
+- **Category processes** — for each category (Flat, PU, Sandal…) link the operations it needs, in working order, each with its rate per pair. The card shows the labour per pair.
+- **Article processes** — an article follows its category process and can be customised: a **different rate** for an operation (shown +/− against the category), **extra works** only this article needs (e.g. Buckle fixing), or **not needed** for an operation it skips.
+- **Changes apply from** a date: work dated before keeps the old process and rates (Change history).
+- **Daily production** — choose job, article / colour, worker; the operation list shows only the operations of that article's process with their rates. Work outside the process is refused.
+- **Finished goods** — a pair is finished when every operation of its article process is done. On **Review & post** you see the process progress (e.g. Cutting 60/60 → Pasting 40/60 → Strap fixing 30/60), the wages by category, and exactly how many packs and pairs go into finished-goods stock at what value. Only whole packs go in; the rest waits.
+- **Labour cost per pair** — labour + BOM material = prime cost and the margin per article.
+
+## 5c. Check before posting
+Every posting first shows **Check before posting**: the documents, every journal line, balances before → after (accounts, customers, suppliers, staff, jobs), stock before → after with the **moving-average cost before → after**, and warnings (selling below cost, purchase price far from the last price, back-dated stock, cash going negative, credit limit, re-order level). **Back to edit** keeps everything you typed; **Confirm & post** saves. Ctrl+Enter confirms.
+
+## 6. Selling
+Quotation (profit % on cost shown on screen only) → convert to **Job** or **Invoice**.
+**Delivery note** takes goods out at average cost (Dr 5400 / Cr 1320). **Invoice** "From delivery notes" posts revenue. A **direct invoice** does both.
+On every line you see the cost, set the **profit % on cost** (or type the price — the % follows), discount %, VAT. Customers can have their own price list (Customers → Edit). Credit-limit warning before posting.
+**Receipts** allocate oldest-first; anything extra is a customer advance (2400). By cheque → 1110 Cheques in hand until cleared on the Cheques screen.
+**Sales return / credit note**: good goods back to stock at their cost; damaged goods stay in cost of sales.
+Printed documents never show cost or profit.
+
+## 7. Cheques
+Cash & Bank → Cheques. Received: **Deposit & clear** (Dr bank / Cr 1110), **Bounced** (customer owes again, invoices re-open, bank charges can be recovered), or endorsed to a supplier. Issued: **Presented** (Dr 2150 / Cr bank) or **Returned / stop** (supplier is owed again).
+
+## 8. Payroll
+- **Attendance** daily: Present, Half day, Absent, Leave (paid), No-pay leave + OT hours. Holidays from Working Days are shown.
+- **Pay categories** (on the employee): **Wage worker** — day rate from attendance + any piece work, paid in the wage run (weekly / fortnightly / daily). **Piece-rate worker** — only piece work, in the wage run. **Daily-salaried** — paid by a Daily salary record for a from–to range; tick "also does piece work" and the piece work is paid weekly in the wage run, separately. **Monthly-salaried** — paid in the monthly run (salary + allowance − no-pay days); tick "also does piece work" and the piece work goes into the wage run. Each employee also has **Pay charged to**: direct production, factory overhead, administration or sales — that decides the expense account. Rate changes keep a history with an effective date, so old periods use the old rate.
+- **Wage run**: choose the week, press *Show employees* (with activity is ticked), Build. Days already paid in an earlier run and piece work already paid are never picked up again. Each line can be charged to a job or split over jobs (%).
+- **Daily salary**: choose the employee and the dates; days and OT come from attendance; advance and loan instalments are filled in. Review & pay posts and pays at once. The same dates can't be paid twice.
+- **Monthly salaries**: build for the month; no-pay deduction = salary ÷ (days in month, working days or 30 — Settings) × no-pay days; OT hourly = salary ÷ days ÷ hours per day × OT multiplier; advance instalment (employee's monthly instalment) and staff-loan instalment, never above the balance.
+- **Pay & issue**: everyone owed from posted runs; tick and pay by cash, bank transfer or cheque (oldest runs first). Print the **pay sheet** with signatures, the **cash denomination sheet** (5000/2000/1000/500/100/50/20 notes and coins — how much cash to draw) and the **bank transfer list**. A run can also be paid on its own from the run screen.
+- **Salary & advance register**: per month per employee — wages, piece, daily salary, monthly salary, OT, gross, EPF, advance given, recovered, net, paid, balance.
+- EPF 8% / 12% and ETF 3% on basic + piece (OT and bonus only if switched on in Settings).
+- **Advances & Staff Loans** — interest free; balances read straight from 1250 / 1255. Cash repayment and write-off available.
+- Pay slips, payroll sheet, **EPF / ETF remittance**.
+
+## 9. Cash, bank and expenses
+**Vouchers**: Payment / expense (any expense or asset, several lines, tag factory lines to jobs), Receipt (other income, capital, loans), Transfer (deposits, withdrawals, petty-cash top-up). **Cash & Bank Books** with running balance. **Bank Reconciliation**: tick what is on the statement until the difference is 0.00. **Fixed & Recurring Costs**: every fixed cost of the month (rent, security, lease, insurance, electricity budget) with the amount for each month, booked as accrued / paid now / budget only; the monthly-salaried staff with salary + allowance + employer EPF/ETF; the **daily fixed rate** = (fixed factory costs + production monthly salaries) ÷ working days. *Daily charging to jobs* shares that rate over the jobs open each working day by pairs (Dr WIP / Cr Costs absorbed), with undo; *Actual vs charged* shows the under / over-absorbed amount. Heads charged this way are hidden from manual job allocation so nothing is counted twice.
+
+## 10. Accounting
+**Ledgers** — every account, customer, supplier, employee and job, with running balance, print and CSV. **Journal** — manual journals (stock accounts are blocked; control accounts need their party). **Chart of Accounts**, **Fixed Assets** (monthly depreciation, disposal), **Bank Loans** (reducing / flat schedules, instalments), **Budgets**, **Period Close & Lock** (checklist, lock, year-end transfer to retained earnings).
+
+## 11. Reports
+Reports → Report Center: P&L, Balance Sheet, Trial Balance, Inventory & production account, Cash flow, Day book · Classic books (daily transaction, cash book, bank book, receipts & payments, sales / purchase / expense books) · Period summary, P&L comparison, ratios, expense analysis, purchase analysis, VAT, cash forecast, budget vs actual · Receivables / payables ageing, registers, sales & profit by article / customer, cheque register · Stock movement, jobs & WIP, cost per pair, allocations, daily production, material usage & cover, BOM variance, quality · Payroll summary, employee statement, attendance. Every report prints and exports to CSV.
+
+## 12. Month-end routine
+1. Attendance, production, expenses complete. 2. Allocate remaining factory costs (Job Cost Allocation). 3. Post fixed costs, charge the daily fixed rate to jobs, post depreciation. 4. Payroll posted and paid; EPF remitted. 5. Cheques cleared or bounced. 6. Bank reconciliation 0.00. 7. Books Check all green. 8. Lock the month.
+
+## 13. Data
+Download a backup weekly (System → Data). Reset can erase transactions only or everything. Cloud mode keeps working offline and syncs when the connection returns. Users & Access: Owner (everything), Accountant (can post), View only.
+
+## 13a. How production costs move in the accounts (read this once)
+- **Materials** are not an expense when bought — they are stock (1300). Issuing them to a job moves them into the job's work in progress (1310).
+- **Wages, salaries and factory overheads** are booked once in their own accounts (5110 piece wages, 5120 day wages, 5135 monthly staff, 5210 electricity, 5220 rent, 5260 depreciation…).
+- **Charging to jobs** takes the same amount back out (line *charged to jobs*, 5291) and adds it to the job — it is moved, not added again. Piece work goes to its job automatically; day wages go to the jobs each worker worked on (payroll); fixed costs go by the **daily fixed rate**; any other cost can be allocated (whole job, one article or by pairs).
+- **Finished pairs** leave the job for finished-goods stock (1320) at the job's cost per pair, and become **cost of goods sold** only when they are sold. Pairs still unsold keep their cost on the balance sheet.
+- So the P&L shows: *cost of goods sold* (pairs sold at full cost) + *production cost not charged to any job* (idle time, uncharged costs). Report *Where the production cost went* shows every rupee: into jobs → finished goods → sold, or still in stock.
+- **Daily fixed rate** = (factory fixed costs + monthly production salaries + factory depreciation) ÷ working days. It is charged automatically before any release, so released pairs always carry it. The same entry books the day's share of rent, salaries and depreciation (2310 accrued), so a weekly P&L is right; at month end, when the real costs are posted, the accruals are cleared automatically.
+- **Complete** each job when its pairs are released: the last costs (e.g. Saturday's wages) are put on the pairs — into stock for pairs not sold, into cost of goods sold (5390) for pairs already sold.
+- The assistant warns when an article **sells below its real cost per pair**.
+
+## 13a-2. Monthly fixed costs: Plan → Book → Pay
+Cash & Bank → Fixed & Recurring Costs shows a **month checklist**: one row per cost with *Plan*, *Booked*, status and the button for the next step.
+- **Plan** (once): add each cost with its usual monthly amount and how it is handled. The plan amounts make the daily fixed rate that charges the jobs every working day; the same daily entry books the day's share as "accrued" so weekly reports are right.
+- **Booked at month end, paid later** (rent, lease): press **Book** at month end (cost → owed in 2300). Press **Pay…** when you pay the landlord (owed → cash/bank). Paying before booking is fine.
+- **Paid when due** (security, cleaning): **Pay & book…** — one step.
+- **Comes as a bill** (electricity, water, phone): when the bill arrives press **Bill paid now…** (voucher) or **Bill on credit…** (supplier bill, then pay the supplier in Supplier payments). Type the real amount; the difference from the estimate shows on the row.
+- **Monthly salaries**: Payroll → Monthly salaries → Post, then Pay & issue. **Depreciation**: Fixed assets → Post depreciation (no money is paid).
+- When the real cost is booked, that month's daily accrual for it is cleared in the same save — nothing is booked twice. A voucher for rent that is already booked is refused with a message.
+- Books Check warns when a past month still has fixed costs not booked.
+
+## 13b. Miscellaneous (nylon bags, pins, tags…)
+Everything about misc is in **one place: Inventory → Miscellaneous**.
+- **Buy** misc items as usual (category *Miscellaneous*). Together they are the **misc stock**. (A misc item that a BOM measures by quantity — e.g. thread — is an ordinary material instead.)
+- **Amounts**: misc is never chosen item by item in a BOM. Each article has one amount, **Rs per pair** — set a usual amount for each category (Flat, PU…) and, when needed, an article's own amount (tab *Amounts per article*, or the misc box in the article's BOM).
+- **Jobs**: the new-job screen shows a separate *Miscellaneous* section (pairs × Rs per pair, misc stock available, OK / SHORT). Creating the job charges it: the job (each article) gets the amount and the value leaves the misc stock in proportion to each item's value, at average cost — stock, job and ledger always agree. A job created without it gets a *Charge miscellaneous* button in its job file.
+- **Counting**: *Count misc items* opens a count sheet of all misc items. Count differences go to 5285 Misc consumables variance (factory overhead).
+- **The overview** shows opening, bought, charged to jobs, count differences, closing, really used, recovery %, how many days the misc stock lasts, month-by-month bars, and a verdict: *right*, *too LOW*, *too HIGH* or *count needed*. When too low / high it suggests new amounts per category and per article — tick and *Apply*.
+- Tabs *Misc stock*, *Charged to jobs* (with cancel) and *Counts* show every detail.
+
+## 13b-2. Costs for particular articles of a job
+In every *Job costing* box (vouchers, supplier bills, Job Cost Allocation) choose **Articles of one job**, pick the job, tick the articles / colours the cost belongs to and, if needed, change their shares (pairs to start with). Example: printing a logo only on the Black colour — tick Black only.
+Each article of a job has its own cost: tagged costs and piece work go to their article, each material issue goes to the articles whose BOM uses it, and whole-job costs are shared by pairs. **Releases** put every colour into stock at its own cost per pair, and **completing** the job settles the remaining cost article by article. The job file's *Articles & cost per pair* and *Allocations* tabs show exactly what went where.
+
+## 13c. New job — materials check
+After choosing the articles and packs, *Continue* shows every article's BOM and all materials added up: needed for this job, in stock, still needed by other open jobs, stock after this job, value and status (**OK**, *needed by other jobs too*, **SHORT**). The top shows materials, labour (process rates) and prime cost per pair. Then: **Create job & issue materials** (everything in stock), **Create & issue what is in stock** (when something is short — the rest is issued later from the job file), or **Create without issuing**. Tick *open a purchase order for the shortages* to get a PO filled with them. Before posting you see every stock movement and journal line.
+
+## 13d. Fixed assets
+Accounting → Fixed Assets. Categories: land (not depreciated), buildings, machinery, moulds & dies, vehicles, computers, furniture — each with its own account, method and life (changeable). Buy for cash / bank, on credit, or take over an existing asset (opening). An asset bought through a supplier bill, voucher or journal is listed as *not in the register* — one click adds it without posting again. **Post depreciation** posts every missing month up to the chosen month (one entry per month). Factory assets go to production cost (5260), office and vehicles to administration (6080). The asset card shows details, pictures, every depreciation and the future years. **Sell / scrap** posts the gain or loss (6910) after depreciation is up to date. Reports: *Fixed asset schedule* and *Fixed asset register*. Books Check compares the register with the ledger.
+
+## 13e. Factory assistant
+The glowing ✦ button opens the assistant as a side panel — the screen stays usable beside it. **Drag the button anywhere**; it remembers the place (double-click puts it back). Alt+A opens / closes it. A red number on it means urgent things.
+- **Ask**: money, stock, jobs, staff, cheques… Try "what should I do today", "cash forecast", "compare with last month", "top customers", "best articles", "cost per pair of F001", "misc", "depreciation", "late jobs", "bills due", "how do I …", or a sum like 12*450+300. Answers come with buttons that open the right screen. 🎤 lets you speak where the browser supports it.
+- **Insights**: what needs attention, most urgent first, with the reason and a button — cash runway, overdue customers, cheques and bills due this week, materials short for open jobs, late jobs, costs not on jobs, depreciation not posted, misc amounts, staff owed, margin drop, books check errors.
+- **Guide me**: what the current screen is for, and a search over the whole user guide.
+
+## 14. Companies
+- **System → Companies** lists every company with its logo, code, financial year and when books start. The company button at the top right (or **Ctrl+Shift+O**) switches company.
+- **New company** wizard: 1 company details (trade and legal name, registration and VAT numbers, address, logo) → 2 financial year start month, books start date, VAT → 3 start empty or copy masters from the open company (items & BOM with colours, operations & processes, customers & suppliers, employees, own accounts, settings & fixed-cost list — never transactions, balances or stock) → 4 review & create.
+- The status bar at the bottom shows company, financial year, lock date, user, mode and date.
+
+## 15. Finding things
+Every search box shows details while you type: articles and items with picture, category › sub-category, colour, size run, stock, average cost and selling price (LOW / NEGATIVE flags); customers and suppliers with balance, town, phone and overdue invoices; employees with pay category, rate, advance / loan; jobs with articles, days and pairs; accounts with balance. The panel on the right shows the highlighted one in full: stock of every colour, last purchase (rate, supplier, date), last sale, open jobs, BOM cost per pair, open invoices, cheques in hand. Ctrl+K searches everything the same way.
+
+## 16. Job file
+Production → Jobs shows every job as a card (or table) with progress, days and cost per pair. Opening a job shows its **Job file**: customer, start / due / completed dates, **days running and working days**, late or on time, progress of pairs, operations and time, the cost bar (material / labour / overheads), standard cost and selling value. Tabs: **Overview** (cost build-up per pair: piece work, wages tagged, daily fixed costs, other overheads), **Articles & cost per pair** (each article and colour: material by its BOM share, its own piece work, other labour and overheads by pairs → cost per pair and per pack, standard, variance, selling price and margin per pair), **Every transaction** (each ledger line of the job with its document), **Allocations** (by cost head, every daily fixed-cost day, every allocation with its source), **Materials** (BOM vs issued, value, per pair), **Labour** (by worker, by operation, every piece entry), **Day by day** (cost added and pairs done each day), **Releases**, **Pictures**. *Print job file* prints all of it. Reports: *Jobs: days, cost and cost per pair* and *Cost per pair by article & colour (all jobs)*.
+
+## 17. Pictures & Google Drive
+Add pictures on articles / items, customers, suppliers, employees, jobs and on any journal entry (photo of the bill or receipt): press +, drop files, or paste. The first picture is the main one shown in search and lists. With **Google Drive connected** (System → Pictures & Google Drive: paste your OAuth Client ID once, press Connect) the full pictures go to your Drive in *Lanka Factory ERP / company / kind* and only a small thumbnail is kept in the system. Without Drive, pictures are reduced and kept in the system; *Move to Drive* moves them later.
+
+## 18. Desktop app (Windows)
+The Windows app has the whole system built in and works without internet in "This computer" mode. Menus: File (new / switch company, back up now, restore, print, save as PDF, start with Windows), Entries (F4 invoice, F5 receipt, F6 voucher, F7 journal, F8 bill, F9 supplier payment, F3 daily production, Ctrl+J job, Ctrl+W wage run), Go (Ctrl+1…0), View (zoom, full screen), Help (F1 guide). It remembers its size, runs in the tray for alerts, and every day saves a backup of the open company to Documents\\LankaFactoryERP\\backups (last 60 kept). To make the .exe: install Node.js LTS once, then double-click **windows/BUILD-WINDOWS-APP.bat** — the installer and a portable .exe appear in windows/dist.
+
+## 19. Daily production analytics
+Production → Daily Production has six tabs; the period and the filters (worker, category, article, operation, job) apply to all of them. **Overview**: pair-operations, finished pairs that went into stock (packs and value), pairs completed by workers, piece wages, output per worker-day and labour cost per finished pair, each compared with the previous period (▲▼), plus a day-by-day chart, top workers, top articles and operations. **Workers**: ranking with days, pairs, share, completed pairs (the last operation of the article), average per day, best day, trend and unpaid wages — click a worker for the day-by-day breakdown and a printable production slip. **Articles**: article × operation pairs, finished pairs/packs, wages and labour per pair against the process rate (red = more than 5% above). **Operations**: shows the bottleneck. **Worker × day**: heat grid — gaps show absence or missing entries. **Entries**: the posted lines. When entering production, *Copy lines from the last production day* loads yesterday's workers, jobs and operations — just type the pairs; lines left without pairs are skipped.
+
+## 20. Article labels
+Inventory → Article Labels. Pick the sheet (A4 3×8, 3×10, 4×10, 5×13 mini, 2×7 big) or a label-printer roll (50×25, 40×30, 60×40, 38×25 mm) or *Custom*. Set the article-number size (big), barcode height and width (small), and tick what to print: colour, size run, pairs per pack, name, category, price, company, barcode digits, cut lines. *Start at label no.* uses the rest of a half-used sheet. Quantities: type them, *Fill = packs in stock*, or *From a goods release*. The preview shows the real size. Settings are remembered on this computer. Packs without an EAN-13 get a Code 128 barcode of the article code.
+
+## 21. Petty cash
+Money → Petty Cash. Set the float (the normal amount in the box). *Top up* moves money from cash or bank (it suggests the amount needed to reach the float). *Petty expense* is a normal payment voucher paid from Petty Cash (it can be charged to a job). *Count cash* compares the box with the books; a difference goes to 6920 Cash Over / Short.
+
+## 22. Sidebar
+Star ★ any screen to pin it under Favourites; Recent shows the last screens you opened. Red badges = overdue invoices, bills due within 3 days, cheques due; orange = items below minimum or petty cash low. Type in *Find a screen…*, use ⊞ / ⊟ to open or close all groups, « to shrink the sidebar to icons.
+`;
+  const md = s => s.split('\n').map(l => l.startsWith('# ') ? `<h2>${l.slice(2)}</h2>` : l.startsWith('## ') ? `<h3 style="margin-top:18px">${l.slice(3)}</h3>` : l.startsWith('> ') ? `<p class="note">${l.slice(2)}</p>` : l.startsWith('- ') ? `<li>${l.slice(2)}</li>` : /^\d+\. /.test(l) ? `<li>${l.replace(/^\d+\. /, '')}</li>` : l.trim() ? `<p>${l}</p>` : '').join('').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>');
+  F.route('guide', { title: 'User Guide', render: () => F.head('User guide', '<button class="btn" data-act="guidePrint">Print</button>') + `<div class="card guide">${md(F.GUIDE)}</div>` });
+  F.act.guidePrint = () => F.print('USER GUIDE', md(F.GUIDE));
+  F.MENU.find(g => g.g === 'System').items.push(['guide', 'User Guide']);
+})(window.F);

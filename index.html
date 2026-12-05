@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Lanka Factory ERP</title>
+  <meta name="theme-color" content="#1f1147">
+  <link rel="icon" href="icons/icon.svg">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sb">
+      <div class="brand"><span>🏭</span><div><b>Lanka Factory ERP</b><small>v2 · accounting & production</small></div></div>
+      <button class="search" data-act="palette">🔎 Search <kbd>Ctrl K</kbd></button>
+      <nav id="nav"></nav>
+      <div class="sbf"><span id="uname"></span> · <span id="urole"></span><br><a href="#" data-act="signOut">Sign out</a> · <a href="#" data-act="theme">Theme</a></div>
+    </aside>
+    <main class="main">
+      <header class="top">
+        <button class="mbtn" data-act="menu">☰</button>
+        <h1 id="pt">Dashboard</h1>
+        <span id="sync" class="sync"></span>
+        <select id="fsel" hidden title="Factory"></select>
+      </header>
+      <section id="view" class="view"></section>
+    </main>
+  </div>
+  <div id="mw" class="mw"></div>
+  <div id="toasts" class="toasts"></div>
+  <div id="gate" class="gate" hidden></div>
+
+  <!-- core -->
+  <script src="js/core/util.js"></script>
+  <script src="js/core/store.js"></script>
+  <script src="js/core/ledger.js"></script>
+  <script src="js/core/tx.js"></script>
+  <script src="js/core/costing.js"></script>
+  <script src="js/core/ui.js"></script>
+  <script src="js/core/preview.js"></script>
+  <script src="js/core/main.js"></script>
+  <script src="js/modules/loginfx.js"></script>
+  <!-- modules (each owns one menu group) -->
+  <script src="js/modules/masters.js"></script>
+  <script src="js/modules/inventory.js"></script>
+  <script src="js/modules/sales.js"></script>
+  <script src="js/modules/purchases.js"></script>
+  <script src="js/modules/production.js"></script>
+  <script src="js/modules/payroll.js"></script>
+  <script src="js/modules/calendar.js"></script>
+  <script src="js/modules/banking.js"></script>
+  <script src="js/modules/chequedesk.js"></script>
+  <script src="js/modules/fixedcosts.js"></script>
+  <script src="js/modules/fixedpay.js"></script>
+  <script src="js/modules/accounting.js"></script>
+  <script src="js/modules/opening.js"></script>
+  <script src="js/modules/openingx.js"></script>
+  <script src="js/modules/reports.js"></script>
+  <script src="js/modules/reports2.js"></script>
+  <script src="js/modules/dashboard.js"></script>
+  <script src="js/modules/system.js"></script>
+  <script src="js/modules/extras.js"></script>
+  <script src="js/modules/rates.js"></script>
+  <script src="js/modules/process.js"></script>
+  <script src="js/modules/workspace.js"></script>
+  <script src="js/modules/guide.js"></script>
+  <script src="js/modules/assistant.js"></script>
+  <script src="js/modules/mobileapp.js"></script>
+  <script src="js/modules/sheets.js"></script>
+  <script src="js/modules/productivity.js"></script>
+  <script src="js/modules/finder.js"></script>
+  <script src="js/modules/jobfile.js"></script>
+  <script src="js/modules/pictures.js"></script>
+  <script src="js/modules/company.js"></script>
+  <script src="js/modules/jobplan.js"></script>
+  <script src="js/modules/assets.js"></script>
+  <script src="js/modules/jobarts.js"></script>
+  <script src="js/modules/misc.js"></script>
+  <script src="js/modules/assistant2.js"></script>
+<script src="js/modules/prodstats.js"></script>
+<script src="js/modules/labels2.js"></script>
+<script src="js/modules/petty.js"></script>
+<script src="js/modules/nav.js"></script>
+  <script>F.boot(); if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+</body>
+</html>

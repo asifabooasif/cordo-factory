@@ -1,0 +1,9 @@
+{
+  "android": {
+    "versionCode": 2,
+    "versionName": "2.0.0",
+    "minVersionCode": 1,
+    "url": "https://github.com/YOUR-NAME/YOUR-REPO/releases/latest",
+    "notes": "v2 rebuild"
+  }
+}

@@ -1,0 +1,96 @@
+/* ============================================================================
+   OPENING BALANCES — guided screen (replaces the plain tabbed screen; posting
+   rules stay in opening.js: one journal per section against 3200).
+   · Opening date saves itself (locked once a section is posted; "Clear all"
+     takes every opening section back).
+   · Step cards: Cash & bank · Customers · Suppliers · Stock · Staff ·
+     Cheques · Fixed assets · Bank loans · Other balances, each Not started /
+     Draft / Posted with its total.
+   · Drafts: what you type is kept when you switch sections and can be saved
+     without posting.
+   · Customer / supplier boxes can add a new name on the spot.
+   · Live opening balance sheet: what the factory owns − what it owes = owner's
+     capital (3200), and the "Move to capital" step when everything is in.
+   ============================================================================ */
+(F => {
+  const esc = F.esc;
+  const SEC = [
+    ['acc', '💵', 'Cash & bank', 'Cash in hand, petty cash and every bank account on the opening day.'],
+    ['cust', '🏪', 'Customers owe us', 'Unpaid customer invoices — one line per invoice (best) or one total per customer.'],
+    ['supp', '🏭', 'We owe suppliers', 'Unpaid supplier bills — one line per bill or one total per supplier.'],
+    ['stock', '📦', 'Stock on hand', 'Materials, accessories, misc items and finished packs counted on the opening day, at cost.'],
+    ['emp', '👷', 'Staff advances & loans', 'Salary advances and staff loans still to be recovered.'],
+    ['chq', '🧾', 'Cheques not yet cleared', 'Customer cheques in hand not banked yet, and your cheques the bank has not paid yet.'],
+    ['fa', '🏗', 'Fixed assets', 'Machines, moulds, vehicles, building… that the factory already owns.'],
+    ['loan', '🏦', 'Bank loans', 'Loans the factory is still paying.'],
+    ['oth', '📒', 'Other balances', 'Anything else: deposits, VAT recoverable, accrued expenses, EPF payable, owner\'s capital…']
+  ];
+  const ob = () => F.get('sys_settings', 'opening') || { id: 'opening', sections: {} };
+  const BLOCK = ['1200', '1110', '1260', '2000', '2150', '2400', '1250', '1255', '2200', '2210', '1300', '1310', '1320', '5291', '3200', '2050', '1410'];
+  F.S._obd = F.S._obd || {};
+  const isCB = code => { const a = F.acct(code) || {}; return a.kind === 'cash' || a.kind === 'bank'; };
+  /* 'acc' (posted section) holds both cash/bank lines and other lines; the screen shows them as two steps */
+  const accRows = () => (F.S._obd.acc || (ob().sections.acc || {}).draft || (ob().sections.acc || {}).rows || []).slice();
+  const secRows = k => k === 'cb' ? accRows().filter(r => !r.a || isCB(r.a)) : k === 'oth' ? accRows().filter(r => r.a && !isCB(r.a)) : (F.S._obd[k] || (ob().sections[k] || {}).draft || (ob().sections[k] || {}).rows || []);
+  const openAssets = () => F.rows('acc_assets').filter(a => a.opening || ((F.get('acc_journal', a.je) || {}).src || {}).t === 'opening');
+  const openLoans = () => F.rows('acc_loans').filter(l => ((F.get('acc_journal', l.je) || {}).src || {}).t === 'opening');
+  const status = k => { const o = ob().sections, key = k === 'oth' || k === 'acc' ? 'acc' : k;
+    if (k === 'fa') { const a = openAssets(); return a.length ? { st: 'posted', t: F.sum(a, x => x.cost - (x.openDep || 0)), n: a.length } : { st: 'none' }; }
+    if (k === 'loan') { const l = openLoans(); return l.length ? { st: 'posted', t: F.sum(l, x => x.amount), n: l.length } : { st: 'none' }; }
+    const rows = k === 'acc' ? secRows('cb') : k === 'oth' ? secRows('oth') : secRows(k), dirty = F.S._obd[key] || (o[key] || {}).draft;
+    const tot = k === 'acc' || k === 'oth' ? F.sum(rows, r => (r.dr || 0) - (r.cr || 0)) : k === 'stock' ? F.sum(rows, r => Math.round((r.qty || 0) * (r.rate || 0))) : k === 'emp' ? F.sum(rows, r => (r.adv || 0) + (r.loan || 0)) : F.sum(rows, r => r.amt || 0);
+    return { st: dirty ? 'draft' : (o[key] || {}).je ? 'posted' : 'none', t: tot, n: rows.filter(r => Object.keys(r).some(x => r[x])).length }; };
+
+  /* live opening position from the ledger (posted) */
+  const position = () => { const od = F.setting('openingDate'), L = F.lines().filter(l => l.je.src && l.je.src.t === 'opening' && !l.je.void), b = c => F.sum(L.filter(l => c(l.a)), l => l.dr - l.cr);
+    const own = [['Cash & bank', b(isCB)], ['Customers', b(a => a === '1200')], ['Stock', b(a => a === '1300' || a === '1320')], ['Staff advances & loans', b(a => a === '1250' || a === '1255')], ['Cheques in hand', b(a => a === '1110')], ['Fixed assets (book value)', b(a => (F.acct(a) || {}).grp === 'Fixed assets')], ['Other assets', b(a => (F.acct(a) || {}).type === 'asset' && !isCB(a) && !['1200', '1300', '1320', '1250', '1255', '1110'].includes(a) && (F.acct(a) || {}).grp !== 'Fixed assets')]];
+    const owe = [['Suppliers', -b(a => a === '2000')], ['Our cheques not cleared', -b(a => a === '2150')], ['Bank loans', -b(a => F.rows('acc_loans').some(x => x.acc === a))], ['Other liabilities', -b(a => (F.acct(a) || {}).type === 'liability' && !['2000', '2150'].includes(a) && !F.rows('acc_loans').some(x => x.acc === a))]];
+    return { own, owe, net: F.sum(own, x => x[1]) - F.sum(owe, x => x[1]), eq3200: -F.drBal({ a: '3200' }), cap: -b(a => a === '3000'), od }; };
+
+  F.routes.opening.render = () => {
+    const s = F.st('opening', { tab: 'acc' }), od = F.setting('openingDate'), o = ob(), anyPosted = Object.values(o.sections).some(x => x.je) || openAssets().length || openLoans().length, P = position();
+    let h = F.head('Opening balances', '', 'Tell the system what the factory owned and owed on the day you start. Do the steps in any order; each one can be corrected and posted again.');
+    h += `<div class="obhero"><div><label>Books start on</label><input type="date" id="ob_date" value="${od || F.fyStart()}" data-on="obDateAuto" ${anyPosted ? 'disabled' : ''}><small>${od ? (anyPosted ? 'Fixed — openings are posted on this date. ' + '<a href="#" data-act="obClear">Clear all openings</a> to change it.' : 'Saved. Change it any time before posting.') : '<b>Choose the date and the steps open.</b> Usually the first day of the financial year or the day you start.'}</small></div>
+      <div class="obsum"><div><span>The factory owns</span><b>${F.m(F.sum(P.own, x => x[1]))}</b></div><div><span>The factory owes</span><b>${F.m(F.sum(P.owe, x => x[1]))}</b></div><div class="eq"><span>Owner's capital at the start</span><b>${F.m(P.net)}</b></div></div></div>`;
+    if (!od) return h + '<div class="jpb ok">Pick the date above — it saves by itself.</div>';
+    h += `<div class="obgrid"><div><div class="obsteps">${SEC.map(([k, ic, l]) => { const x = status(k); return `<a href="#" class="obstep ${s.tab === k ? 'on' : ''} ${x.st}" data-act="obGo" data-id="${k}"><span class="ic">${ic}</span><span class="tx"><b>${l}</b><small>${x.st === 'posted' ? '✓ posted · ' + F.m(Math.abs(x.t || 0)) : x.st === 'draft' ? '✎ draft — not posted · ' + F.m(Math.abs(x.t || 0)) : 'not started'}</small></span></a>`; }).join('')}</div>
+      <div class="card obpos"><h3>Opening balance sheet</h3><table>${P.own.filter(x => x[1]).map(x => `<tr><td>${x[0]}</td><td class="r">${F.m(x[1])}</td></tr>`).join('') || '<tr><td class="muted">Nothing posted yet</td><td></td></tr>'}<tr class="sub"><td>Owns</td><td class="r">${F.m(F.sum(P.own, x => x[1]))}</td></tr>${P.owe.filter(x => x[1]).map(x => `<tr><td>− ${x[0]}</td><td class="r">${F.m(x[1])}</td></tr>`).join('')}<tr class="grp"><td>Owner's capital</td><td class="r">${F.m(P.net)}</td></tr></table>
+        <p class="sm muted">Held in 3200 Opening balance equity: <b>${F.m(P.eq3200)}</b>${P.cap ? ' · moved to capital ' + F.m(P.cap) : ''}</p>${P.eq3200 ? `<button class="btn p edit" data-act="obCap" style="width:100%">Finish: move ${F.m(P.eq3200)} to Owner capital</button><small class="muted">Do this when every step is in.</small>` : anyPosted ? '<div class="jpb ok">✓ Openings finished — capital is set.</div>' : ''}</div></div><div class="card obbody">`;
+    const [k, ic, l, d] = SEC.find(x => x[0] === s.tab) || SEC[0];
+    h += `<div class="obh"><span class="ic">${ic}</span><div><h2>${l}</h2><p class="muted">${d}</p></div></div>`;
+    const money = { t: 'money' }, foot = f => ({ foot: f });
+    if (k === 'acc') { let rows = secRows('cb'); if (!rows.length) rows = F.cashBank().map(a => ({ a: a.code, dr: 0 })); h += `<p class="sm">Type the balance of each cash box and bank account (as in the bank statement / cash count). An overdrawn bank goes in <b>Overdraft</b>.</p>` + F.grid('ob', [{ k: 'a', h: 'Cash / bank account', t: 'acc', items: () => F.accItems(a => a.kind === 'cash' || a.kind === 'bank'), w: '50%' }, { k: 'dr', h: 'Balance', t: 'money' }, { k: 'cr', h: 'Overdraft', t: 'money' }], F.clone(rows), foot(rs => `<b>Total ${F.m(F.sum(rs, r => (r.dr || 0) - (r.cr || 0)))}</b>`)) + '<p class="muted sm">No bank account in the list? Add it in Accounting → Chart of Accounts (type asset, kind Bank).</p>'; }
+    if (k === 'oth') h += `<p class="sm">Use this only for balances that have no step of their own. <b>Debit</b> = something the factory has (deposit, VAT recoverable, prepayment). <b>Credit</b> = something it owes or the owner put in (accrued expenses, EPF payable, owner's capital).</p>` + F.grid('ob', [{ k: 'a', h: 'Account', t: 'acc', items: () => F.accItems(a => !BLOCK.includes(a.code) && a.type !== 'income' && a.type !== 'expense' && !(a.kind === 'cash' || a.kind === 'bank') && a.grp !== 'Fixed assets'), w: '50%' }, { k: 'dr', h: 'Debit (have)', t: 'money' }, { k: 'cr', h: 'Credit (owe)', t: 'money' }], F.clone(secRows('oth')), foot(rs => `<b>Dr ${F.m(F.sum(rs, r => r.dr || 0))} · Cr ${F.m(F.sum(rs, r => r.cr || 0))}</b>`));
+    if (k === 'cust' || k === 'supp') { const c = k === 'cust'; h += `<p class="sm">Type the ${c ? 'customer' : 'supplier'} — a new name can be added straight from the list. Invoice / bill date is used for ageing and credit days. Receipts and payments can later be matched to these lines.</p>` + F.grid('ob', [{ k: 'p', h: c ? 'Customer' : 'Supplier', t: 'party', items: () => F.partyItems(c ? 'customer' : 'supplier'), add: c ? 'customer' : 'supplier', w: '34%' }, { k: 'ref', h: c ? 'Invoice no' : 'Bill no', t: 'text' }, { k: 'd', h: 'Date', t: 'date' }, { k: 'amt', h: c ? 'Still to receive' : 'Still to pay', t: 'money' }], F.clone(secRows(k)), foot(rs => `<b>Total ${F.m(F.sum(rs, r => r.amt || 0))}</b> · ${new Set(rs.filter(r => r.p).map(r => r.p)).size} ${c ? 'customers' : 'suppliers'}`)); }
+    if (k === 'stock') { h += `<div class="pbar"><button class="btn sm" data-act="obStockAll" data-id="mat">+ All materials</button><button class="btn sm" data-act="obStockAll" data-id="fg">+ All finished goods</button>${F.get('sys_settings', 'legacy') ? '<button class="btn sm" data-act="obStockOld">Fill from old system</button>' : ''}<button class="btn sm" data-act="obStockClean">Remove zero lines</button></div><p class="sm">Count what is in the factory on the opening day. Materials: quantity in their unit × cost. Finished goods: <b>packs</b> × cost per pack. The cost becomes the first average cost.</p>`
+      + F.grid('ob', [{ k: 'sku', h: 'Item', t: 'sku', items: () => F.skuItems(), w: '40%' }, { k: 'cat', h: 'Category', t: 'calc', f: r => r.sku ? esc((F.item(r.sku.split('|')[0]) || {}).cat || '') : '' }, { k: 'qty', h: 'Quantity', t: 'num' }, { k: 'rate', h: 'Cost per unit / pack', t: 'money' }, { k: 'v', h: 'Value', t: 'calc', f: r => F.m(Math.round((r.qty || 0) * (r.rate || 0))) }], F.clone(secRows('stock')), foot(rs => { const by = F.by(rs.filter(r => r.sku && r.qty), r => (F.item(r.sku.split('|')[0]) || {}).cat || '?'); return Object.entries(by).map(([c, x]) => `${esc(c)} ${F.m(F.sum(x, r => Math.round(r.qty * r.rate)))}`).join(' · ') + ` · <b>Total ${F.m(F.sum(rs, r => Math.round((r.qty || 0) * (r.rate || 0))))}</b>`; })); }
+    if (k === 'emp') h += `<p class="sm">Only what the employee still has to pay back. The monthly instalment is deducted in payroll.</p>` + F.grid('ob', [{ k: 'e', h: 'Employee', t: 'emp', items: F.empItems, w: '34%' }, { k: 'adv', h: 'Salary advance still due', t: 'money' }, { k: 'loan', h: 'Staff loan still due', t: 'money' }, { k: 'inst', h: 'Loan instalment / month', t: 'money' }], F.clone(secRows('emp')), foot(rs => `<b>Advances ${F.m(F.sum(rs, r => r.adv || 0))} · Loans ${F.m(F.sum(rs, r => r.loan || 0))}</b>`));
+    if (k === 'chq') h += `<p class="sm"><b>Received</b>: customer cheques you hold that are not banked or not cleared yet. <b>Issued</b>: your cheques the bank has not paid yet. Don't put these amounts again under Customers or Suppliers.</p>` + F.grid('ob', [{ k: 'kind', h: 'Type', t: 'sel', opts: [['received', 'Received'], ['issued', 'Issued']] }, { k: 'p', h: 'Customer / supplier', t: 'party', items: () => F.partyItems(), add: 'customer', w: '26%' }, { k: 'no', h: 'Cheque no', t: 'text' }, { k: 'bank', h: 'Bank', t: 'text' }, { k: 'd', h: 'Cheque date', t: 'date' }, { k: 'amt', h: 'Amount', t: 'money' }], F.clone(secRows('chq')), foot(rs => `<b>Received ${F.m(F.sum(rs.filter(r => r.kind !== 'issued'), r => r.amt || 0))} · Issued ${F.m(F.sum(rs.filter(r => r.kind === 'issued'), r => r.amt || 0))}</b>`));
+    if (k === 'fa') { const a = openAssets(); h += `<p class="sm">Each asset is added with its cost and the depreciation already charged before the opening date. Depreciation continues from the opening month.</p>` + F.table([['Asset', x => `<b>${esc(x.name)}</b><br><small class="muted">${esc(x.no)}</small>`], ['Cost', x => F.m(x.cost), 'r'], ['Depreciated before', x => F.m(x.openDep || 0), 'r'], ['Book value', x => F.m(x.cost - (x.openDep || 0)), 'r', r => F.m(F.sum(r, x => x.cost - (x.openDep || 0)))]], a, { filter: false, empty: 'No existing assets added yet.' }) + `<div class="pa"><button class="btn p edit" data-act="obAsset">+ Add an asset the factory already owns</button></div>`; }
+    if (k === 'loan') { const l = openLoans(); h += `<p class="sm">Enter the amount still owed today; the repayment schedule starts from there.</p>` + F.table([['Loan', x => `<b>${esc(x.name)}</b>`], ['Still owed', x => F.m(x.amount), 'r', r => F.m(F.sum(r, x => x.amount))], ['Interest', x => x.rate + '%', 'r'], ['Months left', x => x.months, 'r']], l, { filter: false, empty: 'No existing loans added yet.' }) + `<div class="pa"><button class="btn p edit" data-act="obLoan">+ Add a loan the factory is still paying</button></div>`; }
+    if (['acc', 'oth', 'cust', 'supp', 'stock', 'emp', 'chq'].includes(k)) { const key = k === 'oth' ? 'acc' : k, posted = (o.sections[key] || {}).je; h += `<div class="obact"><button class="btn edit" data-act="obDraft" data-id="${k}">Save draft</button><button class="btn p edit" data-act="obPost2" data-id="${k}">${posted ? 'Correct & post again' : 'Post this step'}</button>${posted ? `<a class="btn" href="#/journal?je=${o.sections[key].je}">View the entry</a>` : ''}<small class="muted">${key === 'acc' ? 'Cash & bank and Other balances post together as one entry.' : 'Posting replaces this step\'s earlier posting.'}</small></div>`; }
+    return h + '</div></div>';
+  };
+  /* keep typing when switching steps */
+  const clean = rs => JSON.stringify((rs || []).filter(r => Object.keys(r).some(x => r[x])).map(r => Object.keys(r).sort().reduce((o, k) => { if (r[k]) o[k] = r[k]; return o; }, {})));
+  const keep = () => { const s = F.st('opening'); if (!F.G.ob || !F.$('g_ob')) return; const rows = F.G.ob.rows.filter(r => Object.keys(r).some(x => r[x])), o = ob().sections;
+    const put = (key, rs) => { let base = (o[key] || {}).draft || (o[key] || {}).rows || []; if (key === 'acc') base = base.filter(r => r.a && (r.dr || r.cr)); if (clean(rs) === clean(base)) delete F.S._obd[key]; else F.S._obd[key] = rs; };
+    if (s.tab === 'acc' || s.tab === 'oth') { const other = s.tab === 'acc' ? secRows('oth') : secRows('cb'), all = (s.tab === 'acc' ? rows.concat(other) : other.concat(rows)).filter(r => r.a && (r.dr || r.cr)); put('acc', all); } else if (['cust', 'supp', 'stock', 'emp', 'chq'].includes(s.tab)) put(s.tab, rows); };
+  F.act.obGo = k => { keep(); F.st('opening').tab = k; F.render(); };
+  F.on.obDateAuto = t => { if (!t.value) return; F.run('obd', x => { x.put('sys_settings', Object.assign(F.clone(F.get('sys_settings', 'main') || { id: 'main' }), { openingDate: t.value })); }, 'Opening date saved').then(() => F.render()); };
+  F.act.obDraft = k => { keep(); const key = k === 'oth' ? 'acc' : k; F.run('obdr', t => { const o = F.clone(ob()); o.sections[key] = Object.assign({}, o.sections[key] || {}, { draft: F.S._obd[key] || [] }); t.put('sys_settings', o); }, 'Draft saved — not posted yet').then(() => { delete F.S._obd[key]; F.render(); }); };
+  F.act.obPost2 = k => { keep(); const key = k === 'oth' ? 'acc' : k, rows = F.S._obd[key] || (key === 'acc' ? accRows() : secRows(key)); F.G.ob = F.G.ob || {}; F.G.ob.rows = F.clone(rows);
+    return Promise.resolve(F.act.obPost(key)).then(() => { if ((ob().sections[key] || {}).je && !(ob().sections[key] || {}).draft) delete F.S._obd[key]; F.render(); }); };
+  F.act.obStockClean = () => { F.G.ob.rows = F.G.ob.rows.filter(r => r.sku && r.qty > 0); if (!F.G.ob.rows.length) F.G.ob.rows = [{}]; F.gridRedraw('ob'); };
+  F.act.obAsset = () => { F.act.faNew(); setTimeout(() => { if (F.$('fa_pay')) { F.$('fa_pay').value = 'opening'; F.on.faPay(F.$('fa_pay')); } }, 30); };
+  F.act.obLoan = () => { F.act.lnNew(); setTimeout(() => { if (F.$('ln_how')) F.$('ln_how').value = 'opening'; }, 30); };
+  F.act.obClear = () => { const o = ob(); if (!F.ask('Take back every opening section posted on ' + F.fd(F.setting('openingDate')) + '? (Existing fixed assets and loans stay; remove them on their own screens.)')) return;
+    F.run('obclr', t => { const x = F.clone(o); Object.entries(x.sections).forEach(([k, v]) => { if (v.je) { (v.jes || [v.je]).forEach(j => { const e = F.get('acc_journal', j); if (e && !e.void) t.voidJe(j, 'openings cleared'); }); if (k === 'stock') t.voidMoves('OB-stock'); } x.sections[k] = { draft: v.rows || v.draft || [] }; });
+      F.rows('sal_invoices').filter(d => d.opening && d.status !== 'cancelled').forEach(d => { if (F.docPaid('inv', d.id)) throw new Error('Opening invoice ' + d.no + ' already has receipts. Cancel them first.'); t.put('sal_invoices', Object.assign(F.clone(d), { status: 'cancelled' })); });
+      F.rows('pur_bills').filter(d => d.opening && d.status !== 'cancelled').forEach(d => { if (F.docPaid('bill', d.id)) throw new Error('Opening bill ' + d.no + ' already has payments. Cancel them first.'); t.put('pur_bills', Object.assign(F.clone(d), { status: 'cancelled' })); });
+      F.rows('bnk_cheques').filter(c => c.opening && c.status === 'pending').forEach(c => t.put('bnk_cheques', Object.assign(F.clone(c), { status: 'cancelled' })));
+      F.rows('pay_loans').filter(l => l.opening && l.status === 'active').forEach(l => t.put('pay_loans', Object.assign(F.clone(l), { status: 'cancelled' })));
+      t.put('sys_settings', x); t.audit('opening', 'acc_journal', 'all', 'cleared'); }, 'Openings taken back — kept as drafts').then(() => F.render()); };
+  /* Setup wizard etc. keep working */
+  F.openingPosition = position;
+})(window.F);

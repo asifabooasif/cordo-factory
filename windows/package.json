@@ -1,0 +1,56 @@
+{
+  "name": "lanka-factory-erp-desktop",
+  "version": "3.3.0",
+  "description": "Lanka Factory ERP \u2014 desktop accounting & production",
+  "author": "Lanka Slipper",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "copy-web": "node copy-web.js",
+    "start": "node copy-web.js && electron .",
+    "dist": "node copy-web.js && electron-builder --win nsis portable --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "lk.lankaslipper.erp.desktop",
+    "productName": "Lanka Factory ERP",
+    "files": [
+      "main.js",
+      "preload.js",
+      "store.js",
+      "offline.html",
+      "app-url.json",
+      "app/**",
+      "build/icon.png"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Lanka Factory ERP",
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true
+    },
+    "asarUnpack": [
+      "node_modules/better-sqlite3/**"
+    ]
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.5.0",
+    "electron-updater": "^6.3.0"
+  }
+}
