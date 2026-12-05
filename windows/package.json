@@ -1,7 +1,7 @@
 {
   "name": "lanka-factory-erp-desktop",
-  "version": "3.6.0",
-  "description": "Lanka Factory ERP \u2014 desktop accounting & production",
+  "version": "3.6.1",
+  "description": "Lanka Factory ERP — desktop accounting & production",
   "author": "Lanka Slipper",
   "main": "main.js",
   "private": true,
@@ -47,6 +47,14 @@
     },
     "asarUnpack": [
       "node_modules/better-sqlite3/**"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "asifabooasif",
+        "repo": "cordo-factory",
+        "releaseType": "release"
+      }
     ]
   },
   "dependencies": {

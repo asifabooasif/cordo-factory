@@ -173,17 +173,20 @@
      col: {k, h, t:'sku'|'acc'|'job'|'emp'|'num'|'money'|'text'|'calc'|'sel', w, items, f(row), opts}  */
   F.G = {};
   F.grid = (key, cols, rows, o) => {
-    F.G[key] = Object.assign({ cols, rows, change: () => { }, foot: () => '' }, o || {});
+    F.G[key] = Object.assign({ cols, rows, change: () => { }, foot: () => '' }, o || {}); F.G[key]._ic = null;
     if (!rows.length) rows.push({});
     return `<div class="tw"><table class="grid" data-gk="${key}"><thead><tr>${cols.map(c => `<th class="${['num', 'money', 'calc'].includes(c.t) ? 'r' : ''}" style="${c.w ? 'width:' + c.w : ''}">${c.h}</th>`).join('')}<th style="width:34px"></th></tr></thead><tbody id="g_${key}">${rows.map((r, i) => gridRow(key, r, i)).join('')}</tbody></table></div>
       <div class="gfoot"><button class="btn sm" data-act="gridAdd" data-id="${key}">+ Add line</button><div id="gf_${key}">${F.G[key].foot(rows)}</div></div>`;
   };
+  /* item list of a combo column: a list that does not depend on the row (items: () => …) is built ONCE per
+     redraw and shared by every row — building it per row froze the page on long grids (600 colour packs = 360,000 entries) */
+  const colItems = (g, c, r) => { if (typeof c.items !== 'function') return c.items; if (c.items.length) return c.items(r); const ic = g._ic || (g._ic = {}); return ic[c.k] || (ic[c.k] = c.items()); };
   const gridRow = (key, r, i) => {
     const g = F.G[key];
     return `<tr data-grid="${key}" data-r="${i}">${g.cols.map(c => {
       const id = `g_${key}_${i}_${c.k}`, v = r[c.k];
       if (c.t === 'calc') return `<td class="r" data-calc="${c.k}">${c.f(r)}</td>`;
-      if (['sku', 'acc', 'job', 'emp', 'party', 'combo'].includes(c.t)) return `<td>${F.combo(id, typeof c.items === 'function' ? c.items(r) : c.items, v, { ph: c.ph || 'Search…', attr: `data-k="${c.k}"`, add: c.add })}</td>`;
+      if (['sku', 'acc', 'job', 'emp', 'party', 'combo'].includes(c.t)) return `<td>${F.combo(id, colItems(g, c, r), v, { ph: c.ph || 'Search…', attr: `data-k="${c.k}"`, add: c.add })}</td>`;
       if (c.t === 'sel') return `<td><select data-k="${c.k}">${c.opts.map(x => `<option value="${F.esc(x[0])}" ${String(x[0]) === String(v ?? '') ? 'selected' : ''}>${F.esc(x[1])}</option>`).join('')}</select></td>`;
       const num = c.t === 'num' || c.t === 'money';
       if (c.t === 'date') return `<td><input data-k="${c.k}" type="date" value="${F.esc(v || '')}"></td>`;
@@ -205,7 +208,7 @@
     else tr.querySelectorAll('[data-calc]').forEach(td => { const cc = g.cols.find(x => x.k === td.dataset.calc); td.innerHTML = cc.f(r); });
     const f = F.$('gf_' + key); if (f) f.innerHTML = g.foot(g.rows);
   }
-  F.gridRedraw = key => { const g = F.G[key]; F.$('g_' + key).innerHTML = g.rows.map((r, i) => gridRow(key, r, i)).join(''); F.$('gf_' + key).innerHTML = g.foot(g.rows); };
+  F.gridRedraw = key => { const g = F.G[key]; g._ic = null; F.$('g_' + key).innerHTML = g.rows.map((r, i) => gridRow(key, r, i)).join(''); F.$('gf_' + key).innerHTML = g.foot(g.rows); };
   F.act.gridAdd = key => { F.G[key].rows.push({}); F.gridRedraw(key); const tb = F.$('g_' + key), inp = tb.lastElementChild.querySelector('input'); inp && inp.focus(); };
   F.act.gridRm = v => { const [key, i] = v.split('|'), g = F.G[key]; g.rows.splice(+i, 1); if (!g.rows.length) g.rows.push({}); F.gridRedraw(key); };
 
