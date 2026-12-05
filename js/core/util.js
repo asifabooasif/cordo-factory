@@ -3,7 +3,7 @@
    Global namespace F. Money is ALWAYS whole cents (integers). Quantities 3 dp.
    ============================================================================ */
 window.F = {
-  ver: '3.8.0',
+  ver: '3.8.1',
   act: {},          // click actions  (data-act="name")
   on: {},           // change/input handlers (data-on="name")
   routes: {},       // screen registry

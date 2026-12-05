@@ -91,7 +91,7 @@
   F.act.dnNew = (id, el, ev, pre) => { pre = pre || {}; F.S._dnQuote = pre.quote || ''; F.modal(pre.quote ? 'Deliver quotation ' + (F.get('sal_quotes', pre.quote) || {}).no : 'New delivery note', `<div class="row4">${F.fld('Customer', custCombo('dn_p', pre.party || ''))}${F.fld('Date', F.inp('dn_d', today(), { type: 'date' }))}${F.fld('Vehicle / reference', F.inp('dn_ref', ''))}${F.fld('Deliver to', F.inp('dn_to', ''))}</div>`
     + '<div id="dn_link"></div>' + matToggle() + F.grid('dn', [{ k: 'sku', h: 'Article / item', t: 'sku', items: fgItems, w: '50%' }, { k: 'qty', h: 'Qty (packs)', t: 'num' }, { k: 'oh', h: 'In stock', t: 'calc', f: r => r.sku ? `<span class="${r.qty > F.stock(...skuOf(r)).qty + 1e-9 ? 'bad' : ''}">${F.qf(F.stock(...skuOf(r)).qty)}</span>` : '' }], (pre.lines || []).map(l => ({ sku: l.item + '|' + (l.variant || ''), qty: l.qty })), {}),
     `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="dnSave">Save & deliver</button>`, 'lg'); if (pre.party) F.on.custPick(F.$('dn_p')); };
-  F.act.dnSave = () => F.run('dn', t => {
+  F.act.dnSave = () => { const mine = {}; return F.run('dn', t => {
     const party = F.val('dn_p'), date = F.val('dn_d'); if (!party) throw new Error('Choose the customer');
     const ls = F.G.dn.rows.filter(r => r.sku && r.qty > 0); if (!ls.length) throw new Error('Add at least one line');
     const id = F.uid(), no = t.no('DN'), src = { t: 'delivery', id, no }, jl = [], lines = [];
@@ -100,8 +100,8 @@
     const quote = F.S._dnQuote || ''; t.put('sal_deliveries', { id, no, date, party, ref: F.val('dn_ref'), to: F.val('dn_to'), lines, quote, status: 'open', je: je.id });
     if (quote) { const q = F.get('sal_quotes', quote); if (q && q.status !== 'converted') t.put('sal_quotes', Object.assign(F.clone(q), { status: 'accepted', dn: id })); }
     t.audit('post', 'sal_deliveries', no);
-    F.S._printDn = id;
-  }, 'Delivered').then(ok => { if (ok) { F.close(); F.render(); if (F.ask('Print the delivery note?')) F.act.dnPrint(F.S._printDn); } });
+    mine.id = id;
+  }, 'Delivered').then(ok => { if (ok) { F.close(); F.render(); if (mine.id && F.get('sal_deliveries', mine.id) && F.ask('Print the delivery note?')) F.act.dnPrint(mine.id); } }); };
   F.act.dnPrint = id => { const d = F.get('sal_deliveries', id); F.print('DELIVERY NOTE', partyHead(d.party, `No: <b>${d.no}</b><br>Date: ${F.fd(d.date)}${d.ref ? '<br>Ref: ' + F.esc(d.ref) : ''}`) + (d.to ? '<p>Deliver to: ' + F.esc(d.to) + '</p>' : '') + docLinesHtml(d.lines, false) + `<p><b>Total packs: ${F.qf(F.sum(d.lines, l => l.qty))}</b></p><div class="sig"><div>Prepared by</div><div>Driver</div><div>Received by (sign & date)</div></div>`); };
   F.act.dnCancel = id => { if (!F.ask('Cancel this delivery? The goods come back into stock.')) return; F.run('dnc', t => { const d = F.get('sal_deliveries', id); if (d.status !== 'open') throw new Error('Only an un-invoiced delivery can be cancelled'); t.voidMoves(id); t.voidJe(d.je); t.put('sal_deliveries', Object.assign(F.clone(d), { status: 'cancelled' })); t.audit('cancel', 'sal_deliveries', d.no); }, 'Cancelled').then(() => F.render()); };
 
@@ -131,7 +131,7 @@
       `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="invSave">Post invoice</button>`, 'xl');
   };
   F.on.ivVat = () => F.gridRedraw('iv');
-  F.act.invSave = () => F.run('inv', t => {
+  F.act.invSave = () => { const mine = {}; return F.run('inv', t => {
     const party = F.val('iv_p'), date = F.val('iv_d'); if (!party) throw new Error('Choose the customer');
     const lines = readLines('iv'), vat = F.chk('iv_vat'), tt = totals(F.G.iv.rows, vat), { dns, quote } = F.S._inv;
     const p = F.party(party); if (p.creditLimit && F.custBal(party) + tt.total > p.creditLimit && !F.ask(p.name + ' will be over the credit limit (' + F.m(p.creditLimit) + '). Post anyway?')) throw new Error('Cancelled');
@@ -142,8 +142,8 @@
     const je = t.post({ date, narr: 'Invoice ' + no + ' — ' + F.pname(party), src, lines: jl });
     t.put('sal_invoices', { id, no, date, due: F.addDays(date, parseInt(F.val('iv_days')) || 0), party, ref: F.val('iv_ref'), note: F.val('iv_note'), lines, gross: tt.gross, disc: tt.disc, net: tt.net, vat: tt.tax, total: tt.total, cost: F.sum(lines, l => l.cost || 0), dns, quote, je: je.id, status: 'posted' });
     if (quote) { const q0 = F.get('sal_quotes', quote), left = F.quoteLeft(q0, dns.length ? [] : lines), dnOpen = F.live('sal_deliveries').some(d => d.quote === quote && d.status === 'open' && !dns.includes(d.id)); t.put('sal_quotes', Object.assign(F.clone(q0), { status: left.some(l => l.qty > 0) || dnOpen ? 'accepted' : 'converted', inv: id })); }
-    t.audit('post', 'sal_invoices', no, F.m(tt.total)); F.S._printInv = id;
-  }, 'Invoice posted').then(ok => { if (ok) { F.close(); F.render(); if (F.ask('Print the invoice?')) F.act.invPrint(F.S._printInv); } });
+    t.audit('post', 'sal_invoices', no, F.m(tt.total)); mine.id = id;
+  }, 'Invoice posted').then(ok => { if (ok) { F.close(); F.render(); if (mine.id && F.get('sal_invoices', mine.id) && F.ask('Print the invoice?')) F.act.invPrint(mine.id); } }); };
   F.act.invFromDn = id => { const d = F.get('sal_deliveries', id); F.act.invNew(null, null, null, { party: d.party, dns: [id], quote: d.quote || '', lines: d.lines.map(l => ({ item: l.item, variant: l.variant, qty: l.qty, price: (F.item(l.item) || {}).price || Math.round(l.cost / l.qty * (1 + markupOf(d.party) / 100)) })) }); };
   F.act.invFromDnPick = () => {
     const open = F.rows('sal_deliveries').filter(d => d.status === 'open');

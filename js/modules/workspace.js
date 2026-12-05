@@ -73,7 +73,7 @@
     title: 'Today', render() {
       const d = F.st('today', { d: F.today() }).d, wd = F.dayWeight ? F.dayWeight(d) : 1;
       const att = F.get('pay_attendance', d), logs = F.live('prd_logs').filter(l => l.date === d), iss = F.live('prd_issues').filter(i => i.date === d), jes = F.rows('acc_journal').filter(j => j.date === d && !j.void && j.src.t !== 'void');
-      const vouch = F.live('bnk_vouchers').filter(v => v.date === d), chq = F.live('bnk_cheques').filter(c => F.chqOpen(c) && c.chqDate === d), inv = F.live('sal_invoices').filter(i => i.date === d && !i.opening), dn = F.live('sal_deliveries').filter(x => x.date === d);
+      const vouch = F.live('bnk_vouchers').filter(v => v.date === d), chq = F.live('bnk_cheques').filter(c => F.chqOpen(c) && c.chqDate === d), inv = F.live('sal_invoices').filter(i => i.date === d && !i.opening && !i.charge), dn = F.live('sal_deliveries').filter(x => x.date === d);
       const step = (ok, t, sub, act, id) => `<li>${ok ? '✅' : '⬜'} <div style="flex:1"><b>${t}</b><br><small class="muted">${sub}</small></div>${act ? `<button class="btn sm edit" data-act="${act}" ${id ? `data-id="${id}"` : ''}>Open</button>` : ''}</li>`;
       return F.head('Today', `<input type="date" value="${d}" data-on="todayD" style="width:auto">`, wd ? (wd === .5 ? 'Half working day.' : 'Working day.') + ' Work through the list from top to bottom.' : '<b>Day off</b> (' + F.esc((F.dayInfo(d) || {}).n || '') + ').')
         + `<div class="cols"><div class="card"><h3>Daily routine</h3><ul class="chk">

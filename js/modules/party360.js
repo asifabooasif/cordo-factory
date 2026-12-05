@@ -159,3 +159,17 @@
   ['customers', 'suppliers'].forEach(r => { const R = F.routes[r]; if (!R) return; const base = R.render; R.render = function () { let h = base.apply(this, arguments).replace(/href="#\/ledgers\?p=([\w-]+)"/g, 'href="#/party?id=$1"'); if (r === 'customers') h = h.replace(/(data-act="partyNew" data-id="customer">[^<]*<\/button>)/, '$1 <button class="btn" data-act="ccSet">Credit control</button> <button class="btn" data-act="soNew" data-id="">⇄ Set-off</button>'); return h; }; });
   if (F.MENU) { const grp = F.MENU.find(g => (g.items || g[1] || []).some && (g.items || g[1]).some(i => (i.id || i[0]) === 'customers')); if (grp) { const items = grp.items || grp[1], idx = items.findIndex(i => (i.id || i[0]) === 'customers'), proto = items[idx]; if (!items.some(i => (i.id || i[0]) === 'party')) items.splice(idx, 0, Array.isArray(proto) ? ['party', 'Account Centre', '🗂'] : Object.assign({}, proto, { id: 'party', t: 'Account Centre', label: 'Account Centre', ic: '🗂', icon: '🗂' })); } }
 })(window.F);
+/* Books Check: every customer / supplier ledger agrees with its open documents */
+(F => {
+  (F.extraChecks = F.extraChecks || []).push(out => {
+    const bad = [];
+    F.rows('mst_parties').forEach(p => {
+      const ar = F.drBal({ p: p.id, a: '1200' }), inv = F.sum(F.openInvoices(p.id), d => d.due), ap = -F.drBal({ p: p.id, a: '2000' }), bl = F.sum(F.openBills(p.id), d => d.due);
+      if (ar !== inv) bad.push(p.name + ': receivable ' + F.m(ar) + ' but open invoices ' + F.m(inv));
+      if (ap !== bl) bad.push(p.name + ': payable ' + F.m(ap) + ' but open bills ' + F.m(bl));
+      if (-F.drBal({ p: p.id, a: '2400' }) < 0) bad.push(p.name + ': customer advance below zero');
+      if (F.drBal({ p: p.id, a: '1260' }) < 0) bad.push(p.name + ': supplier advance below zero');
+    });
+    out.push({ t: 'Customer & supplier balances agree with their open invoices / bills', ok: !bad.length, warn: true, d: bad.slice(0, 6).join(' · ') + (bad.length > 6 ? ' · +' + (bad.length - 6) + ' more' : '') + (bad.length ? ' — open the Account Centre of each to see the documents' : '') });
+  });
+})(window.F);
