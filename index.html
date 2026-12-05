@@ -7,6 +7,10 @@
   <meta name="theme-color" content="#1f1147">
   <link rel="icon" href="icons/icon.svg">
   <link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -81,7 +85,9 @@
 <script src="js/modules/prodstats.js"></script>
 <script src="js/modules/labels2.js"></script>
 <script src="js/modules/petty.js"></script>
+<script src="js/modules/livecheck.js"></script>
+<script src="js/modules/usage.js"></script>
 <script src="js/modules/nav.js"></script>
-  <script>F.boot(); if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+  <script>F.boot(); if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").then(r => { r.addEventListener("updatefound", () => { const w = r.installing; w && w.addEventListener("statechange", () => { if (w.state === "activated" && navigator.serviceWorker.controller) { const t = document.createElement("div"); t.className = "toast ok"; t.style.cursor = "pointer"; t.textContent = "A new version is ready — click here to reload"; t.onclick = () => location.reload(); (document.getElementById("toasts") || document.body).appendChild(t); } }); }); }).catch(() => {});</script>
 </body>
 </html>

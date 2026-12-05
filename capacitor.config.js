@@ -1,4 +1,4 @@
-/* APP_URL = the address where your ERP is hosted (GitHub Pages), e.g. https://yourname.github.io/factory-manager/
+/* APP_URL = the address where your ERP is hosted (GitHub Pages), e.g. https://asifabooasif.github.io/cordo-factory/
    The app loads your live website, so every web change reaches phones without a new APK. */
 const url = process.env.APP_URL || '';
 module.exports = {

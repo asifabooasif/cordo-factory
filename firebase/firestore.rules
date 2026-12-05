@@ -1,44 +1,48 @@
 rules_version = '2';
+// ============================================================================
+//  Lanka Factory ERP — Firestore security rules — project: cordo-factory
+//  Paste into Firebase console → Firestore Database → Rules → Publish.
+//  Layout (see FIRESTORE-STRUCTURE.md):
+//    users/{email}                         who may sign in, role, which companies
+//    factories/{fid}                       company profile
+//    factories/{fid}/{collection}/{id}     books of that company (sys_, mst_, acc_, inv_,
+//                                          sal_, pur_, prd_, pay_, bnk_ collections)
+//  Everything else is closed.
+// ============================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // ---------------- who is who ----------------
-    function signedIn()  { return request.auth != null && request.auth.token.email_verified == true; }
-    function mail()      { return request.auth.token.email.lower(); }
+    function signedIn()       { return request.auth != null && request.auth.token.email_verified == true; }
+    function mail()           { return request.auth.token.email.lower(); }
     function isDefaultOwner() { return signedIn() && mail() == 'asifabooasif@gmail.com'; }
-    function prof()      { return get(/databases/$(database)/documents/users/$(mail())).data; }
-    function hasProf()   { return signedIn() && exists(/databases/$(database)/documents/users/$(mail())); }
-    function active()    { return hasProf() && prof().active == true; }
-    function isOwner()   { return isDefaultOwner() || (active() && prof().role == 'owner'); }
-    function roleIn(fid) { return isOwner() ? 'owner' : (active() ? prof().get('access', {}).get(fid, 'none') : 'none'); }
-    function canRead(fid)  { return roleIn(fid) in ['owner', 'accountant', 'viewer']; }
-    function canWrite(fid) { return roleIn(fid) in ['owner', 'accountant']; }
+    function prof()           { return get(/databases/$(database)/documents/users/$(mail())).data; }
+    function hasProf()        { return signedIn() && exists(/databases/$(database)/documents/users/$(mail())); }
+    function active()         { return hasProf() && prof().active == true; }
+    function isOwner()        { return isDefaultOwner() || (active() && prof().role == 'owner'); }
+    function roleIn(fid)      { return isOwner() ? 'owner' : (active() ? prof().get('access', {}).get(fid, 'none') : 'none'); }
+    function canRead(fid)     { return roleIn(fid) in ['owner', 'accountant', 'viewer']; }
+    function canWrite(fid)    { return roleIn(fid) in ['owner', 'accountant']; }
+    function bookCol(col)     { return col.matches('^(sys|mst|acc|inv|sal|pur|prd|pay|bnk)_[a-z_]+$'); }
 
-    // ---------------- NEW organized layout (v2) ----------------
-    // users/{email}
+    // ---------------- users ----------------
     match /users/{email} {
       allow read:   if signedIn() && (mail() == email || isOwner());
-      allow create, delete: if isOwner() && email != 'asifabooasif@gmail.com' || isDefaultOwner();
+      allow create, delete: if isDefaultOwner() || (isOwner() && email != 'asifabooasif@gmail.com');
       allow update: if isOwner()
                     || (signedIn() && mail() == email && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'name']));
     }
-    // factories/{fid}                      profile
-    // factories/{fid}/{collection}/{id}    business records (sys_*, mst_*, acc_*, inv_*, sal_*, pur_*, prd_*, pay_*, bnk_*)
+
+    // ---------------- companies and their books ----------------
     match /factories/{fid} {
       allow get:  if canRead(fid);
       allow list: if isOwner();
       allow create, update, delete: if isOwner();
       match /{col}/{id} {
-        allow read:  if canRead(fid);
-        allow write: if canWrite(fid);
+        allow read:  if bookCol(col) && canRead(fid);
+        allow write: if bookCol(col) && canWrite(fid) && request.resource.data.size() < 2000;
+        allow delete: if bookCol(col) && canWrite(fid);
       }
     }
-
-    // ---------------- OLD layout (kept read-only for migration) ----------------
-    match /erp_factories/{fid} {
-      allow get, list: if isOwner();
-      match /{sub}/{d} { allow read: if isOwner(); }
-    }
-    match /erp_users/{e} { allow read: if isOwner(); }
   }
 }

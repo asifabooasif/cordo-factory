@@ -16,12 +16,12 @@ A clean rebuild of the factory accounting & production system. One posting engin
 ## 2. Run it
 
 - **Try it:** open `index.html` through any web server (GitHub Pages, or `python -m http.server`) → choose **This computer only**.
-- **Live (cloud):** choose **Cloud — sign in with Google**. It uses the same Firebase project (`factory-manager-1b5fa`). Publish `firebase/firestore.rules` first (Firebase console → Firestore → Rules → paste → Publish).
+- **Live (cloud):** choose **Cloud — sign in with Google**. It uses the Firebase project **`cordo-factory`** (fresh database). Set it up once as described in `firebase/FIRESTORE-STRUCTURE.md` (Google sign-in, authorised domain, create Firestore in asia-south1, publish `firebase/firestore.rules`).
 - Deploy to GitHub Pages exactly like before: upload everything in this folder to the repository root.
 
 ## 3. First day (recommended order)
 
-1. **System → Data, Backup & Migration → Bring data from the old system** (cloud: "From old cloud factory…"; or upload an old backup JSON). Copies items + BOM + photos + colour packs + barcodes, customers & suppliers, employees, operations & piece rates. Old ids are kept, so BOM links stay correct.
+1. **System → Data, Backup & Migration → Bring data from the old system** (upload the old backup JSON, or "From old cloud factory…" which signs in to the OLD project factory-manager-1b5fa read-only). Copies items + BOM + photos + colour packs + barcodes, customers & suppliers, employees, operations & piece rates. Old ids are kept, so BOM links stay correct.
 2. **System → Settings**: company details, financial year month, EPF/ETF, VAT.
 3. **Accounting → Chart of Accounts**: add your extra bank accounts / cash boxes.
 4. **Accounting → Opening Balances**: set the opening date, then post each section — cash & bank, customers (per invoice for ageing), suppliers, stock ("Fill from old system" pre-fills quantities), staff advances & loans, cheques in hand. Existing machines and bank loans go in **Fixed Assets** / **Bank Loans** with the "existing (opening)" option. Finally **Move 3200 to Owner capital**.

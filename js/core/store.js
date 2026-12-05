@@ -18,7 +18,7 @@
    ============================================================================ */
 (F => {
   F.COLS = {
-    sys_settings: 'Settings', sys_counters: 'Document numbers', sys_audit: 'Audit trail', sys_notify: 'Notifications & messages', sys_pictures: 'Pictures kept in the system (when Google Drive is not connected)',
+    sys_settings: 'Settings', sys_counters: 'Document numbers', sys_audit: 'Audit trail', sys_notify: 'Notifications & messages', sys_usage: 'Cloud usage', sys_pictures: 'Pictures kept in the system (when Google Drive is not connected)',
     mst_items: 'Items (materials, misc, finished goods) incl. BOM', mst_variants: 'Colour packs / SKUs',
     mst_parties: 'Customers & suppliers', mst_employees: 'Employees', mst_operations: 'Operations & piece rates',
     acc_accounts: 'Chart of accounts', acc_journal: 'Journal entries (general ledger)', acc_assets: 'Fixed assets',
@@ -82,28 +82,76 @@
       Cloud.fs = firebase.firestore();
       try { await Cloud.fs.enablePersistence({ synchronizeTabs: true }); } catch (e) { console.warn('offline cache', e.code); }
     },
-    async factories() { const s = await Cloud.fs.collection('factories').get().catch(() => null); return s ? s.docs.map(d => Object.assign({ id: d.id }, d.data())) : []; },
-    async factoriesFor(ids) { const out = []; for (const id of ids) { const d = await Cloud.fs.collection('factories').doc(id).get().catch(() => null); if (d && d.exists) out.push(Object.assign({ id: d.id }, d.data())); } return out; },
-    load(fid) {
+    /* company list: this computer's copy first (instant), the server only when there is no copy yet */
+    async factories() { const q = Cloud.fs.collection('factories'); let s = await q.get({ source: 'cache' }).catch(() => null); if (!s || s.empty) s = await q.get(); /* a refusal (rules) is reported, not shown as 'no companies' */ else q.get({ source: 'server' }).catch(() => { }); return s.docs.map(d => Object.assign({ id: d.id }, d.data())); },
+    async factoriesFor(ids) { const one = async id => { const r = Cloud.fs.collection('factories').doc(id); let d = await r.get({ source: 'cache' }).catch(() => null); if (!d || !d.exists) d = await r.get().catch(() => null); return d && d.exists ? Object.assign({ id: d.id }, d.data()) : null; }; return (await Promise.all(ids.map(one))).filter(Boolean); },
+    /* ------------------------------------------------------------------------------------------
+       QUOTA-SAVING SYNC (delta sync)
+       Firestore bills one READ for every document the server sends. Listening to whole collections
+       re-sends EVERY document each time a computer opens the company (after ~30 min away), so the
+       bill grows with the size of the books × number of computers × number of opens.
+       Now:  · every record carries _srv (server time of its last save);
+             · this computer keeps its own full copy (IndexedDB "cloud:<company>");
+             · on open it shows that copy at once and asks the server ONLY for records with
+               _srv newer than what it already has  →  reads = changes made elsewhere (+1 per
+               collection when there is nothing new), not the whole database;
+             · deletes are written as small "deleted" markers so other computers learn about them.
+       The first open on a new computer downloads everything once.
+       ------------------------------------------------------------------------------------------ */
+    mirror: fid => 'cloud:' + fid,
+    syncKey: fid => 'ferp_sync_' + fid,
+    async load(fid) {
       Cloud.stop(); COLS.forEach(c => data[c] = new Map()); version++;
-      const base = Cloud.fs.collection('factories').doc(fid);
-      return Promise.all(COLS.map(c => new Promise(res => {
-        let first = true;
-        const u = base.collection(c).onSnapshot(snap => {
-          snap.docChanges().forEach(ch => { if (ch.type === 'removed') data[c].delete(ch.doc.id); else data[c].set(ch.doc.id, ch.doc.data()); });
-          version++;
-          if (first) { first = false; res(); } else if (!snap.metadata.hasPendingWrites) F.refreshSoon && F.refreshSoon();
+      Cloud.fid = fid; Cloud.ready = null; F.usage && F.usage.open();
+      const base = Cloud.fs.collection('factories').doc(fid), M = Cloud.mirror(fid);
+      let mirror = []; try { if (!Local.idb) await Local.open(); mirror = await Local.loadAll(M); } catch (e) { console.warn('local copy', e); }
+      let sync = {}; try { sync = JSON.parse(localStorage.getItem(Cloud.syncKey(fid)) || '{}'); } catch (e) { }
+      const have = !!(sync.__full && mirror.length);
+      if (have) mirror.forEach(x => { if (data[x.c] && !x.v._del) data[x.c].set(x.v.id, x.v); });
+      version++;
+      Cloud.attach(fid, base, sync, have);
+      const live = Cloud.ready;
+      if (have) { F.syncState && setTimeout(() => F.syncState('☁️ Firebase · syncing…', 'warn'), 0); live.then(() => F.syncState && F.syncState('☁️ Firebase linked · live', 'ok')); return; }
+      await Promise.race([live, new Promise(r => setTimeout(r, 30000))]);
+    },
+    attach(fid, base, sync, have) {
+      Cloud.unsub.forEach(u => u()); Cloud.unsub = []; Cloud.attachedAt = Date.now();
+      const M = Cloud.mirror(fid), TS = firebase.firestore.Timestamp;
+      let saveT = null; const saveSync = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(Cloud.syncKey(fid), JSON.stringify(sync)); } catch (e) { } }, 400); };
+      Cloud.ready = Promise.all(COLS.map(c => new Promise(res => {
+        let first = true, q = base.collection(c);
+        if (have) q = q.where('_srv', '>', TS.fromMillis(Math.max(0, (sync[c] || 0) - 2000)));
+        const u = q.onSnapshot(snap => {
+          if (Cloud.fid !== fid) return;
+          const ch = snap.docChanges(), put = [], del = [];
+          if (!snap.metadata.fromCache) F.usage && F.usage.add('r', c, first ? Math.max(1, ch.length) : ch.length);
+          ch.forEach(x => {
+            const id = x.doc.id;
+            if (x.type === 'removed') { if (!have || !x.doc.exists) { data[c].delete(id); del.push(id); } return; }   /* hard delete by an older version */
+            const v = x.doc.data({ serverTimestamps: 'estimate' }), ms = v._srv && v._srv.toMillis ? v._srv.toMillis() : (typeof v._srv === 'number' ? v._srv : 0);
+            if (v._srv) v._srv = ms;
+            if (ms && !x.doc.metadata.hasPendingWrites && ms > (sync[c] || 0)) sync[c] = ms;
+            if (v._del) { data[c].delete(id); del.push(id); } else { data[c].set(id, v); put.push(v); }
+          });
+          if (put.length || del.length) { version++; Local.commit(M, put.map(r => ({ col: c, rec: r })).concat(del.map(id => ({ col: c, id, del: true })))).catch(() => { }); saveSync(); }
+          if (first) { first = false; res(); if (have && (put.length || del.length)) F.refreshSoon && F.refreshSoon(); }
+          else if (!snap.metadata.hasPendingWrites && (put.length || del.length)) F.refreshSoon && F.refreshSoon();
         }, err => { console.error(c, err); F.syncState && F.syncState('Sync error: ' + err.message, 'err'); if (first) { first = false; res(); } });
         Cloud.unsub.push(u);
-      })));
+      }))).then(() => { if (!sync.__full && Cloud.fid === fid) { sync.__full = Date.now(); saveSync(); } });
+      Cloud.resync = async (full) => { if (full) { sync = {}; try { localStorage.removeItem(Cloud.syncKey(fid)); } catch (e) { } try { await Local.deleteFactory(M); } catch (e) { } COLS.forEach(c => data[c] = new Map()); version++; } Cloud.attach(fid, base, sync, !full && !!sync.__full); return Cloud.ready; };
     },
     commit(fid, ops) {
-      const base = Cloud.fs.collection('factories').doc(fid), chunks = [];
+      const base = Cloud.fs.collection('factories').doc(fid), chunks = [], SRV = firebase.firestore.FieldValue.serverTimestamp();
       for (let i = 0; i < ops.length; i += 450) chunks.push(ops.slice(i, i + 450));
       if (chunks.length > 1) console.warn('Large commit split into', chunks.length, 'batches');
-      /* resolves at once when offline (Firestore keeps the batch in its local queue); errors are reported */
-      const ps = chunks.map(ch => { const b = Cloud.fs.batch(); ch.forEach(o => { const r = base.collection(o.col).doc(o.del ? o.id : o.rec.id); if (o.del) b.delete(r); else b.set(r, clean(o.rec)); }); return b.commit(); });
-      Promise.all(ps).then(() => F.syncState && F.syncState('Saved to cloud', 'ok')).catch(e => { F.toast('Cloud save failed: ' + e.message, 'err'); F.syncState && F.syncState('Cloud error', 'err'); });
+      /* this computer's copy first (so it opens instantly next time), then the cloud */
+      Local.commit(Cloud.mirror(fid), ops.map(o => o.del ? { col: o.col, id: o.id, del: true } : { col: o.col, rec: o.rec })).catch(() => { });
+      F.usage && ops.forEach(o => F.usage.add('w', o.col, 1));
+      /* resolves at once when offline (Firestore keeps the batch in its local queue); errors are reported.
+         A delete becomes a small marker {_del:true} so every computer's copy removes it too. */
+      const ps = chunks.map(ch => { const b = Cloud.fs.batch(); ch.forEach(o => { const r = base.collection(o.col).doc(o.del ? o.id : o.rec.id); if (o.del) b.set(r, { id: o.id, _del: true, _srv: SRV }); else b.set(r, Object.assign(clean(o.rec), { _srv: SRV })); }); return b.commit(); });
+      Promise.all(ps).then(() => F.syncState && F.syncState('☁️ Saved to Firebase', 'ok')).catch(e => { F.toast('Cloud save failed: ' + e.message, 'err'); F.syncState && F.syncState('Cloud error', 'err'); });
       return Promise.resolve();
     },
     async saveFactory(f) { await Cloud.fs.collection('factories').doc(f.id).set(clean(f), { merge: true }); },
@@ -112,7 +160,7 @@
       for (const c of COLS) { for (;;) { const s = await base.collection(c).limit(400).get(); if (s.empty) break; const b = Cloud.fs.batch(); s.docs.forEach(d => b.delete(d.ref)); await b.commit(); } }
       await base.delete();
     },
-    stop() { Cloud.unsub.forEach(u => u()); Cloud.unsub = []; }
+    stop() { Cloud.unsub.forEach(u => u()); Cloud.unsub = []; Cloud.fid = ''; }
   };
   /* Firestore refuses undefined values */
   const clean = o => JSON.parse(JSON.stringify(o));
@@ -121,6 +169,8 @@
     be: null,
     async init(mode) { F.db.be = mode === 'cloud' ? Cloud : Local; await F.db.be.open(); },
     factories: () => F.db.be.factories(),
+    resync: full => F.db.be.resync ? F.db.be.resync(full) : Promise.resolve(),
+    attachedAt: () => F.db.be.attachedAt || 0,
     open: fid => F.db.be.load(fid),
     saveFactory: f => F.db.be.saveFactory(f),
     deleteFactory: fid => F.db.be.deleteFactory(fid),

@@ -87,18 +87,30 @@
   };
   F.importOld = (d, label) => runMig(d, label);
   F.on.migFile = t => { const f = t.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const d = JSON.parse(r.result); if (!d.items && !d.parties) throw new Error('No items or parties found in this file'); d._from = 'file ' + f.name; runMig(d, 'backup file ' + f.name); } catch (e) { F.toast(e.message, 'err'); } }; r.readAsText(f); };
+  /* the old system lives in ANOTHER Firebase project (factory-manager-1b5fa): open it as a second app,
+     sign in there once (same Google account), read only what is needed, then close it again. */
+  let oldApp = null;
+  const oldDb = async () => {
+    if (!window.firebase) throw new Error('Cloud mode only — or use "Choose the old backup file"');
+    if (!oldApp) oldApp = firebase.apps.find(a => a.name === 'old') || firebase.initializeApp(F.OLD_FIREBASE, 'old');
+    const au = oldApp.auth();
+    if (!au.currentUser) { F.toast('Sign in to the OLD Firebase project (same Google account)'); await au.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+    return oldApp.firestore();
+  };
+  const closeOld = () => { if (oldApp) { const a = oldApp; oldApp = null; a.auth().signOut().catch(() => { }).finally(() => a.delete().catch(() => { })); } };
   F.act.migCloud = async () => {
-    try { const s = await firebase.firestore().collection('erp_factories').get(); const fs = s.docs.map(d => Object.assign({ id: d.id }, d.data())); if (!fs.length) return F.toast('No old factories found', 'err'); F.modal('Old factory to copy from', fs.map(f => `<p><button class="btn sm p" data-act="migCloudGo" data-id="${f.id}">Copy</button> <b>${F.esc(f.name || f.id)}</b> <span class="muted">${F.esc(f.code || '')}</span></p>`).join('')); }
-    catch (e) { F.toast('Cannot read old data: ' + e.message, 'err'); }
+    try { const s = await (await oldDb()).collection('erp_factories').get(); const fs = s.docs.map(d => Object.assign({ id: d.id }, d.data())); if (!fs.length) { closeOld(); return F.toast('No old factories found', 'err'); } F.modal('Old factory to copy from', `<p class="muted sm">From the old Firebase project <b>${F.OLD_FIREBASE.projectId}</b> (read only).</p>` + fs.map(f => `<p><button class="btn sm p" data-act="migCloudGo" data-id="${f.id}">Copy</button> <b>${F.esc(f.name || f.id)}</b> <span class="muted">${F.esc(f.code || '')}</span></p>`).join(''), '<button class="btn" data-act="close">Close</button>'); }
+    catch (e) { closeOld(); F.toast('Cannot read the old project: ' + (/permission/i.test(e.message) ? 'permission denied — in the OLD project the rules must allow the owner to read erp_factories' : e.message), 'err'); }
   };
   F.act.migCloudGo = async oldId => {
     F.close(); F.$('mg_out').innerHTML = '<div class="spin"></div>';
     try {
       const d = { _from: 'cloud ' + oldId }, want = ['items', 'variants', 'parties', 'employees', 'salaryHistory', 'operations', 'rateCards', 'stockMoves', 'fixedExpenses', 'workingDays'];
-      const s = await firebase.firestore().collection('erp_factories').doc(oldId).collection('data').get();
+      const s = await (await oldDb()).collection('erp_factories').doc(oldId).collection('data').get();
       s.docs.forEach(doc => { const x = doc.data(); if (!want.includes(x.col) || x.deleted || !x.json) return; try { (d[x.col] = d[x.col] || []).push(JSON.parse(x.json)); } catch (e) { } });
+      closeOld();
       await runMig(d, 'old cloud factory');
-    } catch (e) { F.$('mg_out').innerHTML = ''; F.toast(e.message, 'err'); }
+    } catch (e) { closeOld(); F.$('mg_out').innerHTML = ''; F.toast(e.message, 'err'); }
   };
 
   /* ======================= AUDIT ======================= */
