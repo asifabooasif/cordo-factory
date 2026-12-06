@@ -180,8 +180,8 @@
        monthly  = Monthly-salaried: salary + allowance in the monthly run, fixed advance instalment
      "Also does piece work" lets salaried staff earn piece work, paid in the wage runs.
      "Charged to" decides where the pay goes: direct production, factory overhead, admin or sales. */
-  F.PAYT = { daily: 'Wage worker (day rate + piece)', piece: 'Piece-rate worker (no day rate)', dailysal: 'Daily-salaried', monthly: 'Monthly-salaried' };
-  F.PAYSHORT = { daily: 'Wage', piece: 'Piece', dailysal: 'Daily sal.', monthly: 'Monthly' };
+  F.PAYT = { daily: 'Wage worker (day rate + piece)', piece: 'Piece-rate worker (no day rate)', dailysal: 'Daily-salaried', weekly: 'Weekly-salaried (fixed salary per week)', monthly: 'Monthly-salaried' };
+  F.PAYSHORT = { daily: 'Wage', piece: 'Piece', dailysal: 'Daily sal.', weekly: 'Weekly sal.', monthly: 'Monthly' };
   F.CHARGE = { direct: 'Direct production labour', oh: 'Factory overhead (supervisors, indirect)', adm: 'Administration', sales: 'Sales & distribution' };
   F.DEPTS = ['Production', 'Administration', 'Sales'];
   F.isWageWorker = e => e.payType === 'daily' || e.payType === 'piece';
@@ -190,15 +190,15 @@
   const hOn = (e, d, k) => { const h = (e.rateHistory || []).filter(x => x.from).sort((a, b) => a.from.localeCompare(b.from)).find(x => d < x.from); return h && h[k] != null ? h[k] : e[k]; };
   F.rateOn = (e, d) => hOn(e, d || F.today(), 'rate') || 0;
   F.allowOn = (e, d) => hOn(e, d || F.today(), 'allowance') || 0;
-  const pb = e => `<span class="bd ${{ daily: '', piece: 'y', dailysal: 'b', monthly: 'g' }[e.payType] || ''}">${F.PAYSHORT[e.payType] || e.payType}</span>${e.piece && !F.isWageWorker(e) ? ' <span title="also does piece work">🧵</span>' : ''}`;
+  const pb = e => `<span class="bd ${{ daily: '', piece: 'y', dailysal: 'b', weekly: 'b', monthly: 'g' }[e.payType] || ''}">${F.PAYSHORT[e.payType] || e.payType}</span>${e.piece && !F.isWageWorker(e) ? ' <span title="also does piece work">🧵</span>' : ''}`;
   F.payBadge = pb;
   F.route('employees', {
     title: 'Employees', render() {
       const s = F.st('employees', { f: '' }), all = F.rows('mst_employees').sort((a, b) => (a.code || '').localeCompare(b.code || '')), list = all.filter(e => !s.f || e.payType === s.f || (s.f === 'pieceflag' && F.doesPiece(e)));
       const cnt = f => all.filter(e => e.active !== false && (f === 'pieceflag' ? F.doesPiece(e) : e.payType === f)).length;
       return F.head('Employees', `<button class="btn p" data-act="empNew">+ New employee</button>`, 'Pay category decides HOW the person is paid; "charged to" decides WHERE the cost goes.')
-        + `<div class="kpis">${F.kpi('Wage workers', cnt('daily') + cnt('piece'), 'weekly wage runs')}${F.kpi('Daily-salaried', cnt('dailysal'), 'daily salary records')}${F.kpi('Monthly-salaried', cnt('monthly'), 'monthly run')}${F.kpi('Do piece work', cnt('pieceflag'), 'paid in wage runs')}</div>`
-        + `<div class="chips">${[['', 'All'], ['daily', 'Wage workers'], ['piece', 'Piece only'], ['dailysal', 'Daily-salaried'], ['monthly', 'Monthly'], ['pieceflag', '🧵 Piece work']].map(([k, l]) => `<button class="chip ${s.f === k ? 'on' : ''}" data-act="empF" data-id="${k}">${l}</button>`).join('')}</div>`
+        + `<div class="kpis">${F.kpi('Wage workers', cnt('daily') + cnt('piece'), 'weekly wage runs')}${F.kpi('Daily-salaried', cnt('dailysal'), 'daily salary records')}${F.kpi('Weekly-salaried', cnt('weekly'), 'in the weekly wage runs')}${F.kpi('Monthly-salaried', cnt('monthly'), 'monthly run')}${F.kpi('Do piece work', cnt('pieceflag'), 'paid in wage runs')}</div>`
+        + `<div class="chips">${[['', 'All'], ['daily', 'Wage workers'], ['piece', 'Piece only'], ['dailysal', 'Daily-salaried'], ['weekly', 'Weekly-salaried'], ['monthly', 'Monthly'], ['pieceflag', '🧵 Piece work']].map(([k, l]) => `<button class="chip ${s.f === k ? 'on' : ''}" data-act="empF" data-id="${k}">${l}</button>`).join('')}</div>`
         + F.table([
           ['Code', p => F.esc(p.code)], ['Name', p => `<a href="#/ledgers?e=${p.id}">${F.esc(p.name)}</a>${p.active === false ? ' ' + F.badge('left', 'r') : ''}`], ['Pay', pb], ['Rate', p => p.payType === 'piece' ? 'piece only' : F.m(p.rate) + (p.payType === 'monthly' ? '/month' : '/day') + (p.allowance ? ' + ' + F.m(p.allowance) : ''), 'r'],
           ['Charged to', p => F.esc((F.CHARGE[p.target || 'direct'] || '').split(' (')[0])], ['EPF', p => p.epf ? '✓' : ''],
@@ -223,11 +223,11 @@
       `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="empSave" data-id="${id || ''}">Save</button>`, 'md');
     F.on.emPt(F.$('em_pt'));
   };
-  F.on.emPt = t => { const v = t.value; F.$('em_rl').textContent = v === 'monthly' ? 'Monthly salary' : v === 'piece' ? 'Day rate (none)' : 'Daily rate'; F.$('em_rate').disabled = v === 'piece'; F.$('em_pcw').hidden = v === 'daily' || v === 'piece'; F.$('em_help').innerHTML = { daily: 'Paid in <b>Wage runs</b> (weekly / fortnightly / daily): attendance days × daily rate + OT + all unpaid piece work.', piece: 'Paid in <b>Wage runs</b> for piece work only. No attendance pay.', dailysal: 'Paid with <b>Daily salary records</b> for a range of days, at once from cash or bank. Piece work (if ticked) is paid in the wage runs.', monthly: 'Paid in the <b>Monthly salary run</b>: salary + allowance − no-pay days, OT, bonus, advance instalment, loan. Piece work (if ticked) is paid in the wage runs.' }[v]; };
+  F.on.emPt = t => { const v = t.value; F.$('em_rl').textContent = v === 'monthly' ? 'Monthly salary' : v === 'weekly' ? 'Weekly salary' : v === 'piece' ? 'Day rate (none)' : 'Daily rate'; F.$('em_rate').disabled = v === 'piece'; F.$('em_pcw').hidden = v === 'daily' || v === 'piece'; F.$('em_help').innerHTML = { daily: 'Paid in <b>Wage runs</b> (weekly / fortnightly / daily): attendance days × daily rate + OT + all unpaid piece work.', piece: 'Paid in <b>Wage runs</b> for piece work only. No attendance pay.', dailysal: 'Paid with <b>Daily salary records</b> for a range of days, at once from cash or bank. Piece work (if ticked) is paid in the wage runs.', monthly: 'Paid in the <b>Monthly salary run</b>: salary + allowance − no-pay days, OT, bonus, advance instalment, loan. Piece work (if ticked) is paid in the wage runs.' }[v]; };
   F.act.empSave = id => {
     const name = F.val('em_name'), pt = F.val('em_pt'), rate = pt === 'piece' ? 0 : F.c(F.val('em_rate'));
     if (!name) return F.toast('Name required', 'err');
-    if (pt !== 'piece' && pt !== 'daily' && !rate) return F.toast('Enter the ' + (pt === 'monthly' ? 'monthly salary' : 'daily rate'), 'err');
+    if (pt !== 'piece' && pt !== 'daily' && !rate) return F.toast('Enter the ' + (pt === 'monthly' ? 'monthly salary' : pt === 'weekly' ? 'weekly salary' : 'daily rate'), 'err');
     const nic = F.val('em_nic'); if (nic && F.rows('mst_employees').some(e => e.id !== id && e.nic === nic)) return F.toast('NIC already registered', 'err');
     F.run('emp', t => {
       const p = id ? F.clone(F.emp(id)) : { code: t.no('EMP') }, allow = F.c(F.val('em_allow')), hist = p.rateHistory || [];
@@ -245,7 +245,7 @@
     if (e.payType === 'monthly' && kind !== 'ot') return '5135';   /* monthly production staff: salary and employer EPF/ETF together (part of the daily fixed rate) */
     if (kind === 'epf') return '5140';
     if (kind === 'ot') return '5150';
-    return e.payType === 'monthly' ? '5135' : e.payType === 'dailysal' ? '5130' : '5120';
+    return e.payType === 'monthly' ? '5135' : e.payType === 'dailysal' || e.payType === 'weekly' ? '5130' : '5120';
   };
 
   /* ======================= OPERATIONS & PIECE RATES ======================= */

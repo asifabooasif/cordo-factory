@@ -37,14 +37,16 @@
       else if (cat === 'Material' && l.it) add('m:' + l.it, cat, amt);
       else add('pairs', cat, amt);
     });
-    const weights = wk => { if (wk === 'pairs') return arts.map(a => a.pairs); const mat = wk.slice(2); return arts.map(a => F.sum((a.it.bom || []).filter(b => b.item === mat), b => b.mode === 'amt' ? (b.amt || 0) : b.qty * (1 + (b.waste || 0) / 100) * 1e5) * a.pairs); };
-    Object.entries(shared).forEach(([wk, cats]) => Object.entries(cats).forEach(([cat, amt]) => { const parts = splitS(amt, weights(wk)) || splitS(amt, arts.map(a => a.pairs)) || arts.map((a, i) => i === 0 ? amt : 0); parts.forEach((p, i) => { arts[i][cat] += p; }); }));
+    Object.entries(shared).forEach(([wk, cats]) => Object.entries(cats).forEach(([cat, amt]) => { F.jobArtSplit(amt, wk, arts).forEach((p, i) => { arts[i][cat] += p; }); }));
     F.live('prd_releases').concat(pend.rels || []).filter(r => r.job === jid && r.status !== 'cancelled').forEach(r => r.lines.forEach(l => { const k = F.key(l.item, l.variant); if (A[k]) { A[k].rel += l.value || 0; A[k].relPairs += l.pairs || 0; } }));
     let untag = 0; relAdj.forEach(l => { const v = (l.cr || 0) - (l.dr || 0); if (l.ja && A[l.ja]) A[l.ja].rel += v; else untag += v; });
     if (untag) { const parts = splitS(untag, arts.map(a => a.relPairs)) || splitS(untag, arts.map(a => a.pairs)); parts.forEach((p, i) => { arts[i].rel += p; }); }
     arts.forEach(a => { a.charged = a.Material + a.Labour + a.Overhead + a.Adjustment; a.wip = a.charged - a.rel; a.perPair = Math.round(a.charged / Math.max(1, a.pairs)); });
-    return { arts, total: F.sum(arts, a => a.wip), charged: F.sum(arts, a => a.charged) };
+    return { arts, total: F.sum(arts, a => a.wip), charged: F.sum(arts, a => a.charged), pools: shared };
   };
+  /* how a shared pool is divided over articles: whole-job costs by pairs, a material by each article's BOM use of it */
+  const weightsOf = (wk, arts) => { if (wk === 'pairs') return arts.map(a => a.pairs); const mat = wk.slice(2); return arts.map(a => F.sum(((a.it || F.item(a.item) || {}).bom || []).filter(b => b.item === mat), b => b.mode === 'amt' ? (b.amt || 0) : b.qty * (1 + (b.waste || 0) / 100) * 1e5) * a.pairs); };
+  F.jobArtSplit = (amt, wk, arts) => splitS(amt, weightsOf(wk, arts)) || splitS(amt, arts.map(a => a.pairs)) || arts.map((a, i) => i === 0 ? amt : 0);
   const pending = t => ({ jes: t.ops.filter(o => o.col === 'acc_journal' && !o.del && !F.get('acc_journal', o.rec.id)).map(o => o.rec), rels: t.ops.filter(o => o.col === 'prd_releases' && !o.del && !F.get('prd_releases', o.rec.id)).map(o => o.rec), logs: t.ops.filter(o => o.col === 'prd_logs' && !o.del && !F.get('prd_logs', o.rec.id)).map(o => o.rec) });
 
   /* ---------- release: each article at its own cost ---------- */

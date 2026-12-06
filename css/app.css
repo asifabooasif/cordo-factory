@@ -192,3 +192,7 @@ span.warn,b.warn{color:var(--wa)}
 .pcside{margin-bottom:10px}.pcside h3{margin:6px 0 8px}
 .pcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.pccard{display:flex;flex-direction:column;gap:3px;text-decoration:none;color:inherit;padding:12px}.pccard span{font-size:12.5px;font-variant-numeric:tabular-nums}
 .pctrend{display:flex;gap:6px;align-items:flex-end;height:170px;padding:8px 0}.pctrend>div{flex:1;display:flex;flex-direction:column;align-items:center;height:100%}.pctrend .bars{flex:1;width:100%;display:flex;gap:2px;align-items:flex-end}.pctrend i{flex:1;border-radius:4px 4px 0 0;min-height:1px}.pctrend i.a,.dot.a{background:var(--p,#6d4aff)}.pctrend i.b,.dot.b{background:var(--ok)}.pctrend small{font-size:10.5px;color:var(--mu);margin-top:3px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%}
+
+/* jobs plus */
+.jaopts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 10px}.jaopt{border:1.5px solid var(--bd);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;cursor:pointer}.jaopt:has(input:checked){border-color:var(--p,#6d4aff);background:color-mix(in srgb,var(--p,#6d4aff) 7%,transparent)}.jaopt small{color:var(--mu);line-height:1.35}
+tr.jnew td{background:color-mix(in srgb,var(--p,#6d4aff) 6%,transparent)}
