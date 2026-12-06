@@ -36,7 +36,7 @@ function serve() {
       if (!f.startsWith(APPDIR)) { rsp.writeHead(403); return rsp.end(); }
       fs.readFile(f, (err, buf) => { if (err) { rsp.writeHead(404); return rsp.end('Not found'); } rsp.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); rsp.end(buf); });
     });
-    srv.on('error', e => { dialog.showErrorBox('Lanka Factory ERP', 'Port ' + PORT + ' is in use by another program, so the app cannot start.\n\n' + e.message); app.quit(); });
+    srv.on('error', e => { dialog.showErrorBox('CORDO', 'Port ' + PORT + ' is in use by another program, so the app cannot start.\n\n' + e.message); app.quit(); });
     srv.listen(PORT, '127.0.0.1', res);
   });
 }
@@ -56,9 +56,9 @@ function showWin() { if (!mainWin) return; if (mainWin.isMinimized()) mainWin.re
 /* ---------- tray ---------- */
 function refreshTray() {
   if (!tray) return; const c = winCfg();
-  tray.setToolTip('Lanka Factory ERP' + (badgeCount ? ' - ' + badgeCount + ' notification' + (badgeCount === 1 ? '' : 's') : ''));
+  tray.setToolTip('CORDO' + (badgeCount ? ' - ' + badgeCount + ' notification' + (badgeCount === 1 ? '' : 's') : ''));
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Lanka Factory ERP', click: showWin }, { label: 'New sales invoice', click: () => send('invoice') }, { label: 'Daily production', click: () => send('production') }, { type: 'separator' },
+    { label: 'Open CORDO', click: showWin }, { label: 'New sales invoice', click: () => send('invoice') }, { label: 'Daily production', click: () => send('production') }, { type: 'separator' },
     { label: 'Start with Windows', type: 'checkbox', checked: !!c.autostart, click: i => applyCfg({ autostart: i.checked }) },
     { label: 'Keep running in the tray', type: 'checkbox', checked: c.tray !== false, click: i => applyCfg({ tray: i.checked }) },
     { type: 'separator' }, { label: 'Quit', click: () => { quitting = true; app.quit(); } }]));
@@ -86,8 +86,8 @@ function buildMenu() {
     { label: '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, cmd('Find anything…', 'search', 'CmdOrCtrl+K')] },
     { label: '&Entries', submenu: [cmd('Sales invoice', 'invoice', 'F4'), cmd('Customer receipt', 'receipt', 'F5'), cmd('Supplier bill', 'bill', 'F8'), cmd('Supplier payment', 'payment', 'F9'), cmd('Payment / expense voucher', 'voucher', 'F6'), cmd('Journal entry', 'journal', 'F7'), { type: 'separator' }, cmd('New job', 'job', 'CmdOrCtrl+J'), cmd('Daily production', 'production', 'F3'), cmd('Wage run', 'wagerun', 'CmdOrCtrl+W')] },
     { label: '&Go', submenu: [go('Dashboard', 'dashboard', 'CmdOrCtrl+1'), go('Sales invoices', 'invoices', 'CmdOrCtrl+2'), go('Supplier bills', 'bills', 'CmdOrCtrl+3'), go('Stock', 'stock', 'CmdOrCtrl+4'), go('Jobs', 'jobs', 'CmdOrCtrl+5'), go('Daily production', 'prodlog', 'CmdOrCtrl+6'), go('Payroll', 'payroll', 'CmdOrCtrl+7'), go('Cheque desk', 'cheques', 'CmdOrCtrl+8'), go('Ledgers', 'ledgers', 'CmdOrCtrl+9'), go('Reports', 'reports', 'CmdOrCtrl+0'), { type: 'separator' }, go('Fixed & recurring costs', 'recurring'), go('Books check', 'health'), go('Pictures & Google Drive', 'pictures')] },
-    { label: '&View', submenu: [{ role: 'reload', accelerator: 'CmdOrCtrl+R' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'zoomIn', accelerator: 'CmdOrCtrl+=' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'toggleDevTools', accelerator: 'CmdOrCtrl+Shift+I' }] },
-    { label: '&Help', submenu: [go('User guide', 'guide', 'F1'), { label: 'Keyboard shortcuts', accelerator: 'CmdOrCtrl+/', click: () => send('keys') }, { label: 'Open data folder', click: () => { fs.mkdirSync(dataDir(), { recursive: true }); shell.openPath(dataDir()); } }, { type: 'separator' }, { label: 'About', click: () => dialog.showMessageBox(mainWin, { type: 'info', title: 'Lanka Factory ERP', message: 'Lanka Factory ERP', detail: 'Version ' + app.getVersion() + '\n' + (BUNDLED ? 'Built-in app (works offline)' : 'Website: ' + URL_) + '\nData folder: ' + dataDir() }) }] }
+    { label: '&View', submenu: [{ role: 'reload', accelerator: 'CmdOrCtrl+R' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'zoomIn', accelerator: 'CmdOrCtrl+=' }, { role: 'zoomOut' }, { role: 'resetZoom' }].concat(app.isPackaged ? [] : [{ type: 'separator' }, { role: 'toggleDevTools', accelerator: 'CmdOrCtrl+Shift+I' }]) },
+    { label: '&Help', submenu: [go('User guide', 'guide', 'F1'), { label: 'Keyboard shortcuts', accelerator: 'CmdOrCtrl+/', click: () => send('keys') }, { label: 'Open data folder', click: () => { fs.mkdirSync(dataDir(), { recursive: true }); shell.openPath(dataDir()); } }, { type: 'separator' }, { label: 'About', click: () => dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'CORDO — Factory ERP', detail: 'Version ' + app.getVersion() + '\n' + (BUNDLED ? 'Built-in app (works offline)' : 'Website: ' + URL_) + '\nData folder: ' + dataDir() }) }] }
   ]));
 }
 async function restoreFile() {
@@ -103,13 +103,13 @@ async function savePdf() {
 function create() {
   const st = readJ('window.json', { width: 1440, height: 880, max: true }), area = screen.getPrimaryDisplay().workArea;
   const ok = st.x != null && st.x < area.x + area.width - 100 && st.y < area.y + area.height - 100;
-  const win = new BrowserWindow({ width: st.width, height: st.height, x: ok ? st.x : undefined, y: ok ? st.y : undefined, minWidth: 980, minHeight: 620, show: false, backgroundColor: '#1f1147', title: 'Lanka Factory ERP', icon: iconFile(), webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') } });
+  const win = new BrowserWindow({ width: st.width, height: st.height, x: ok ? st.x : undefined, y: ok ? st.y : undefined, minWidth: 980, minHeight: 620, show: false, backgroundColor: '#1f1147', title: 'CORDO', icon: iconFile(), webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, devTools: !app.isPackaged, preload: path.join(__dirname, 'preload.js') } });
   mainWin = win;
   win.once('ready-to-show', () => { if (!hiddenStart) { if (st.max) win.maximize(); win.show(); } });
   const save = () => { if (win.isDestroyed()) return; const b = win.getNormalBounds(); writeJ('window.json', { x: b.x, y: b.y, width: b.width, height: b.height, max: win.isMaximized() }); };
   win.on('resize', save); win.on('move', save);
   win.on('focus', () => { try { win.flashFrame(false); } catch (e) { } });
-  win.on('close', e => { save(); const c = winCfg(); if (!quitting && c.tray !== false && tray) { e.preventDefault(); win.hide(); if (!c.notedTray) { try { new Notification({ title: 'Lanka Factory ERP is still running', body: 'It stays in the system tray so alerts can reach you. Right-click the tray icon to quit.' }).show(); } catch (x) { } writeJ('win-settings.json', Object.assign(c, { notedTray: true })); } } });
+  win.on('close', e => { save(); const c = winCfg(); if (!quitting && c.tray !== false && tray) { e.preventDefault(); win.hide(); if (!c.notedTray) { try { new Notification({ title: 'CORDO is still running', body: 'It stays in the system tray so alerts can reach you. Right-click the tray icon to quit.' }).show(); } catch (x) { } writeJ('win-settings.json', Object.assign(c, { notedTray: true })); } } });
   /* Google refuses sign-in from browsers that call themselves Electron */
   win.webContents.setUserAgent(win.webContents.getUserAgent().replace(/\s?Electron\/\S+/i, '').replace(/\s?lanka-\S+\/\S+/i, ''));
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -130,7 +130,7 @@ app.whenReady().then(async () => { await serve(); buildMenu(); if (winCfg().tray
     autoUpdater.on('update-downloaded', info => {
       const w = BrowserWindow.getAllWindows()[0];
       dialog.showMessageBox(w, { type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, title: 'Update ready',
-        message: 'Lanka Factory ERP ' + info.version + ' is ready.', detail: 'Restart now to use the new version (your data is kept). "Later" installs it when you close the app.' })
+        message: 'CORDO ' + info.version + ' is ready.', detail: 'Restart now to use the new version (your data is kept). "Later" installs it when you close the app.' })
         .then(r => { if (r.response === 0) { quitting = true; autoUpdater.quitAndInstall(); } }).catch(() => { });
     });
     const check = () => autoUpdater.checkForUpdates().catch(() => { });
@@ -163,7 +163,7 @@ const live = new Set();
 ipcMain.handle('win:settings', (e, p) => { if (!trusted(e)) throw new Error('Not allowed'); return p ? applyCfg(p) : winCfg(); });
 ipcMain.on('win:notify', (e, p) => {
   if (!trusted(e) || !p || !Notification.isSupported()) return;
-  const n = new Notification({ title: String(p.title || 'Lanka Factory ERP').slice(0, 120), body: String(p.body || '').slice(0, 400), silent: !!p.silent, icon: nativeImage.createFromPath(iconFile()) });
+  const n = new Notification({ title: String(p.title || 'CORDO').slice(0, 120), body: String(p.body || '').slice(0, 400), silent: !!p.silent, icon: nativeImage.createFromPath(iconFile()) });
   live.add(n); n.on('click', () => { showWin(); if (mainWin) mainWin.webContents.send('win:navigate', String(p.route || '')); }); n.on('close', () => live.delete(n)); n.show();
   if (p.urgent && mainWin && !mainWin.isFocused()) { try { mainWin.flashFrame(true); } catch (x) { } }
 });

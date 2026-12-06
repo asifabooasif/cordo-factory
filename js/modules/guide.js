@@ -2,7 +2,7 @@
    USER GUIDE inside the system (System → User Guide). Same text as docs/USER-GUIDE.md.
    ============================================================================ */
 (F => {
-  F.GUIDE = `# Lanka Factory ERP — User Guide
+  F.GUIDE = `# CORDO — User Guide
 
 > **Golden rule:** enter every transaction on the screen made for it, once. The system then keeps stock, jobs, wages, expenses and the ledger in agreement — and **Home → Books Check** proves it.
 
@@ -69,6 +69,10 @@ On every line you see the cost, set the **profit % on cost** (or type the price 
 **Discount allowed / bank charges** (receipts) and **Discount received** (payments) clear the invoice or bill without money: discount allowed → 4010 Sales Discounts, bank charges the bank took → 6200 Bank Charges, discount received → 4130 Discounts Received.
 **Safety checks** — the same supplier invoice number from the same supplier, or the same customer cheque number entered again, asks before it is posted.
 **💬 WhatsApp** — on invoices and receipts (lists and View) and **💬 Remind** on customers: opens WhatsApp with the invoice, thank-you note or a payment reminder (balance and overdue invoices with days late) ready to send to the customer's phone.
+
+**👤 Who entered what, and when** — every record keeps who entered it and when, and who changed it last. Lists show an **Entered** column (hover for the full history; hide or show it from Company & System → Launch checklist), the document viewer shows it under the header, and every print carries "printed by … at …". The Audit Trail has the full detail.
+**🛡 Protection (cloud)** — browser shortcuts for developer tools, page source, saving or printing the page, and the right-click menu are blocked with a security warning; opening the developer tools hides the system until they are closed. Every attempt is written to the Audit Trail (user, computer, time). The owner can allow developer tools on one computer for 60 minutes from the Launch checklist. The desktop app has no developer tools. The data itself is protected by sign-in, roles and the server's security rules.
+**🚀 Launch checklist** (Company & System): cloud, company details, logo, openings, books check, unique codes, backup in the last 7 days, protection, error log, browser and internet — each with a Fix button. Unexpected errors are caught and listed there.
 
 **📄 Document viewer** — click View (or any document number) on a purchase order, GRN, bill, payment, quotation, delivery note, invoice, receipt, return, voucher or cheque: header with status, dates, due / overdue and links (job, quotation, PO, bill); the customer / supplier with balance (→ Account Centre); key figures (paid, balance, gross profit, received %…); tabs **Document** (lines with packs → pairs, prices, discounts, cost and margin per line, expense lines, how it was paid with cheque status, totals, notes), **Flow** (the whole chain), **Payments** (what paid it, running balance), **Accounting** (every journal incl. reversals, Dr = Cr), **Stock** (every movement) and **History** (who did what, when). ‹ › steps to the previous / next document of the same type.
 **📊 Report Center** — search as you type, key figures at the top (click to open), groups, ★ favourites, recently opened; inside a report ★, previous / next and related reports. New: Monthly P&L, Sales trend by month, Customer profitability, Collections & debtor days, Supplier spend & payments, Cash & bank position, Cheque maturity calendar, Stock ageing & slow-moving, Payroll cost by month, Worker productivity, Expense trend. Reports that can be proved against the ledger say "✓ agrees".

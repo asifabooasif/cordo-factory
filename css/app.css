@@ -218,3 +218,23 @@ tr.jnew td{background:color-mix(in srgb,var(--p,#6d4aff) 6%,transparent)}
 .rcnav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}.rcrel{margin:10px 0;font-size:13px}.rcmore{margin-top:14px;font-size:13px}
 .rbar{height:8px;background:color-mix(in srgb,var(--mu) 15%,transparent);border-radius:4px;overflow:hidden}.rbar i{display:block;height:100%;background:var(--p,#6d4aff);border-radius:4px}.rbar i.neg{background:var(--er,#dc2626)}
 .tblx{overflow-x:auto}.chqcal td{vertical-align:top;min-width:150px}.chqc{border-left:3px solid var(--ok);padding:3px 6px;margin:3px 0;font-size:12.5px}.chqc.out{border-color:var(--er,#dc2626)}.chqc small{display:block;color:var(--mu)}
+
+/* CORDO brand */
+.cordo-mark{display:inline-block;width:34px;height:34px;border-radius:9px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E  %3Cdefs%3E    %3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232a1660'/%3E%3Cstop offset='1' stop-color='%236d4aff'/%3E%3C/linearGradient%3E  %3C/defs%3E  %3Crect width='512' height='512' rx='116' fill='url(%23g)'/%3E  %3Cpath d='M352 168 A124 124 0 1 0 352 344' fill='none' stroke='%23fff' stroke-width='62' stroke-linecap='round'/%3E  %3Ccircle cx='356' cy='256' r='30' fill='%23f59e0b'/%3E%3C/svg%3E") center/cover no-repeat;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.logo.cordo-mark.big{width:76px;height:76px;border-radius:20px;margin:0 auto 6px;display:block;font-size:0}
+.cordo-name{letter-spacing:.18em;font-weight:800}
+.brand .cordo-name{font-size:17px}
+/* entered by */
+.stampc{white-space:nowrap}.stamp{font-size:11.5px;color:var(--mu);line-height:1.25;display:inline-block}.stamp b{color:var(--tx);font-weight:600}.stamp i{font-style:normal;color:var(--wa,#d97706)}
+.dvstamp{font-size:12px;color:var(--mu);margin-top:6px}
+/* security warning */
+html.cordo-locked .app{filter:blur(14px);pointer-events:none;user-select:none}
+.cordo-warn{position:fixed;inset:0;z-index:100000;background:rgba(20,6,6,.82);display:grid;place-items:center;font-family:system-ui,Segoe UI,sans-serif}
+.cw-box{background:#fff;color:#1a1a1a;max-width:560px;margin:20px;border-radius:18px;padding:28px 30px;border-top:10px solid #dc2626;box-shadow:0 20px 60px rgba(0,0,0,.5);text-align:center}
+.cw-ic{font-size:54px}.cw-box h2{color:#b91c1c;letter-spacing:.12em;margin:6px 0 10px;font-size:24px}.cw-what{font-weight:700;font-size:16px;background:#fee2e2;border-radius:10px;padding:8px}
+.cw-log{background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:8px;font-size:13.5px}.cw-small{font-size:12.5px;color:#7f1d1d}.cw-sticky{color:#b91c1c;font-size:15px}
+.cw-ok{margin-top:10px;background:#b91c1c;color:#fff;border:0;border-radius:10px;padding:10px 22px;font-weight:700;font-size:14px;cursor:pointer}.cw-ok:disabled{opacity:.55;cursor:default}
+/* launch checklist */
+.launch .lprog{display:flex;gap:12px;align-items:center;margin-bottom:8px}.launch .lprog .rbar{flex:1}.lrow{display:flex;gap:12px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--bd)}.lrow>div{flex:1;display:flex;flex-direction:column}.lrow small{color:var(--mu)}.lic{font-size:18px}
+@media print{.stampc{display:none}}
+h2.cordo-name{font-family:Inter,system-ui,"Segoe UI",sans-serif;text-align:center;font-size:28px;margin:6px 0 2px}.cordo-sub{text-align:center;margin:0 0 14px}

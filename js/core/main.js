@@ -65,12 +65,12 @@
 
   async function boot() {
     const t = localStorage.getItem('ferp_theme'); if (t) document.documentElement.dataset.theme = t;
-    if (!F.mode) return gate(`<div class="logo">🏭</div><h2>Lanka Factory ERP</h2><p class="muted">Where should this system keep its books?</p>
+    if (!F.mode) return gate(`<div class="logo cordo-mark big"></div><h2 class="cordo-name">CORDO</h2><p class="muted sm cordo-sub">Factory ERP — accounting, production & payroll</p><p class="muted">Where should this system keep its books?</p>
       <button class="btn p big" data-act="useCloud">☁️ Cloud — sign in with Google</button><p class="muted sm">Same data on every PC and phone. Works offline and syncs.</p>
       <button class="btn big" data-act="useLocal">💻 This computer only</button><p class="muted sm">For trying the system. Data stays in this browser.</p>`);
     if (F.mode === 'local') { await F.db.init('local'); F.user = 'Local user'; F.role = 'owner'; return afterAuth(); }
     const T0 = Date.now(), step = m => { const e = F.$('bootmsg'); if (e) e.textContent = m; };
-    gate('<div class="logo">🏭</div><div class="spin"></div><p id="bootmsg">Connecting to the cloud…</p><p class="muted sm" id="bootslow" hidden>Slow internet — still connecting. Your last data opens from this computer as soon as the connection answers.</p>');
+    gate('<div class="logo cordo-mark big"></div><div class="spin"></div><p id="bootmsg">Connecting to the cloud…</p><p class="muted sm" id="bootslow" hidden>Slow internet — still connecting. Your last data opens from this computer as soon as the connection answers.</p>');
     const slow = setTimeout(() => { const e = F.$('bootslow'); if (e) e.hidden = false; }, 6000);
     /* app first, then auth + firestore together (was one after another) */
     const SDK = n => 'https://www.gstatic.com/firebasejs/10.12.2/firebase-' + n + '-compat.js';
@@ -102,12 +102,12 @@
   async function afterAuth() {
     let facs;
     try { facs = F.mode === 'cloud' && !(F.profile.role === 'owner') ? await F.db.be.factoriesFor(Object.keys(F.profile.access || {})) : await F.db.factories(); }
-    catch (e) { return gate(`<div class="logo">🏭</div><h2>Cannot read the companies</h2><p class="bad sm">${F.esc(denied(e) ? 'Firebase refused: permission denied.' : e.message)}</p>${denied(e) ? RULES_HELP : ''}${cloudLine()}<button class="btn" data-act="signOut">Sign out</button> <button class="btn" data-act="switchMode">Change data location</button>`); }
+    catch (e) { return gate(`<div class="logo cordo-mark big"></div><h2>Cannot read the companies</h2><p class="bad sm">${F.esc(denied(e) ? 'Firebase refused: permission denied.' : e.message)}</p>${denied(e) ? RULES_HELP : ''}${cloudLine()}<button class="btn" data-act="signOut">Sign out</button> <button class="btn" data-act="switchMode">Change data location</button>`); }
     F.facs = facs.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     F.$('uname').textContent = F.mode === 'local' ? 'This computer' : F.user;
     if (!facs.length) {
       if (!(F.mode === 'local' || F.profile.role === 'owner')) return gate('<h2>No factory</h2><p>You have not been given access to a factory yet.</p><button class="btn" data-act="signOut">Sign out</button>');
-      return gate(`<div class="logo">🏭</div><h2>Create your factory</h2>${F.fld('Factory name', F.inp('nf_name', '', { ph: 'Lanka Slipper Works' }))}${F.fld('Short code', F.inp('nf_code', '', { ph: 'LSW' }))}<button class="btn p big" data-act="newFactory">Create</button><p class="muted sm">Have data in the old system? After creating, open System → Data, Backup & Migration.</p><p id="nf_err" class="bad sm"></p>${cloudLine()}`);
+      return gate(`<div class="logo cordo-mark big"></div><h2>Create your factory</h2>${F.fld('Factory name', F.inp('nf_name', '', { ph: 'Lanka Slipper Works' }))}${F.fld('Short code', F.inp('nf_code', '', { ph: 'LSW' }))}<button class="btn p big" data-act="newFactory">Create</button><p class="muted sm">Have data in the old system? After creating, open System → Data, Backup & Migration.</p><p id="nf_err" class="bad sm"></p>${cloudLine()}`);
     }
     const last = localStorage.getItem('ferp_fid');
     await F.openFactory((facs.find(f => f.id === last) || facs[0]).id);
@@ -133,7 +133,7 @@
   F.act.addFactory = () => F.modal('New factory', F.fld('Factory name', F.inp('nf_name', '')) + F.fld('Short code', F.inp('nf_code', '')) + '<p class="muted sm">Each factory has completely separate books.</p>', '<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="newFactory">Create</button>');
 
   F.openFactory = async fid => {
-    gate('<div class="logo">🏭</div><div class="spin"></div><p>Opening books…</p>');
+    gate('<div class="logo cordo-mark big"></div><div class="spin"></div><p>Opening books…</p>');
     F.fid = fid; F.factory = F.facs.find(f => f.id === fid);
     F.role = F.mode === 'local' || F.profile.role === 'owner' ? 'owner' : ((F.profile.access || {})[fid] || 'viewer');
     localStorage.setItem('ferp_fid', fid);

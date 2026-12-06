@@ -3,7 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Lanka Factory ERP</title>
+  <title>CORDO — Factory ERP</title>
+  <meta name="application-name" content="CORDO">
+  <meta name="apple-mobile-web-app-title" content="CORDO">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="same-origin">
   <meta name="theme-color" content="#1f1147">
   <link rel="icon" href="icons/icon.svg">
   <link rel="manifest" href="manifest.json">
@@ -16,7 +20,7 @@
 <body>
   <div class="app">
     <aside class="sb">
-      <div class="brand"><span>🏭</span><div><b>Lanka Factory ERP</b><small>v2 · accounting & production</small></div></div>
+      <div class="brand"><span class="cordo-mark"></span><div><b class="cordo-name">CORDO</b><small>Factory ERP · accounting & production</small></div></div>
       <button class="search" data-act="palette">🔎 Search <kbd>Ctrl K</kbd></button>
       <nav id="nav"></nav>
       <div class="sbf"><span id="uname"></span> · <span id="urole"></span><br><a href="#" data-act="signOut">Sign out</a> · <a href="#" data-act="theme">Theme</a></div>
@@ -97,6 +101,7 @@
 <script src="js/modules/agent3.js"></script>
 <script src="js/modules/rcenter.js"></script>
 <script src="js/modules/usage.js"></script>
+<script src="js/modules/cordo.js"></script>
 <script src="js/modules/nav.js"></script>
   <script>F.boot(); if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").then(r => { r.addEventListener("updatefound", () => { const w = r.installing; w && w.addEventListener("statechange", () => { if (w.state === "activated" && navigator.serviceWorker.controller) { const t = document.createElement("div"); t.className = "toast ok"; t.style.cursor = "pointer"; t.textContent = "A new version is ready — click here to reload"; t.onclick = () => location.reload(); (document.getElementById("toasts") || document.body).appendChild(t); } }); }); }).catch(() => {});</script>
 </body>

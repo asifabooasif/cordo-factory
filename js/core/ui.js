@@ -38,7 +38,7 @@
     F.renderNav();
     if (!F.fid) return;
     F.$('pt').textContent = r.title;
-    document.title = r.title + ' · ' + ((F.factory && F.factory.name) || 'Factory ERP');
+    document.title = r.title + ' · ' + ((F.factory && F.factory.name) ? F.factory.name + ' · ' : '') + 'CORDO';
     try { F.$('view').innerHTML = r.render(); r.after && r.after(); }
     catch (e) { console.error(e); F.$('view').innerHTML = `<div class="card bad">Could not show this screen: ${F.esc(e.message)}</div>`; }
     document.body.classList.remove('menu');
@@ -86,6 +86,7 @@
     o = o || {};
     if (!rows.length) return F.empty(o.empty || 'Nothing to show yet.', o.emptyBtn);
     const id = 't' + F.uid();
+    if (F.stampCol && !o.noStamp && !cols.some(c => c[0] === 'Entered') && rows.filter(r => r && typeof r === 'object' && r.id && r.createdAt).length >= rows.length * 0.6) cols = cols.concat([F.stampCol]);
     const tot = cols.some(c => c[3]) ? `<tfoot><tr>${cols.map((c, i) => `<td class="${c[2] || ''}">${c[3] ? (typeof c[3] === 'function' ? c[3](rows) : c[3]) : (i === 0 ? '<b>Total</b>' : '')}</td>`).join('')}</tr></tfoot>` : '';
     return `${o.filter !== false && rows.length > 8 ? `<input class="tf" data-filter="${id}" placeholder="🔎 Filter ${rows.length} rows…">` : ''}<div class="tw"><table id="${id}" class="${o.cls || ''}"><thead><tr>${cols.map(c => `<th class="${c[2] || ''}">${c[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr ${o.rowAttr ? o.rowAttr(r) : ''}>${cols.map(c => `<td class="${c[2] || ''}">${c[1](r)}</td>`).join('')}</tr>`).join('')}</tbody>${tot}</table></div>`;
   };
@@ -253,7 +254,7 @@
       .r{text-align:right}.tot td{font-weight:700;border-top:2px solid #222}.sig{display:flex;justify-content:space-between;margin-top:60px}.sig div{border-top:1px solid #333;width:30%;text-align:center;padding-top:4px}
       .ft{margin-top:30px;text-align:center;color:#555;font-size:11px}@media print{body{margin:10mm}}</style></head><body>
       <div class="hd" style="border-color:${F.esc(s.printColor || '#222')}"><div style="display:flex;gap:12px;align-items:center">${s.logo ? `<img src="${s.logo}" style="max-height:64px;max-width:140px">` : ''}<div><h1 style="color:${F.esc(s.printColor || '#111')}">${F.esc(s.company || (F.factory && F.factory.name) || '')}</h1><div class="muted">${F.esc(s.address || '')}<br>${F.esc([s.phone, s.email].filter(Boolean).join(' · '))}${s.vatNo ? '<br>VAT No: ' + F.esc(s.vatNo) : ''}</div></div></div><div style="text-align:right"><h2 style="margin:0">${F.esc(title)}</h2></div></div>
-      ${body}<div class="ft">${F.esc(s.printFooter || '')}</div><script>setTimeout(()=>print(),300)<\/script></body></html>`);
+      ${body}<div class="ft">${F.esc(s.printFooter || '')}<div style="margin-top:6px;font-size:9.5px;color:#999">Prepared with CORDO · printed by ${F.esc(F.who ? F.who(F.user) : F.user || '')} · ${new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div></div><script>setTimeout(()=>print(),300)<\/script></body></html>`);
     w.document.close();
   };
 

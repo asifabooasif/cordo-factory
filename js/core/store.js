@@ -179,7 +179,7 @@
       if (F.role === 'viewer') throw new Error('You have view-only access');
       (F.hooks.beforeCommit || []).forEach(h => { try { h(ops); } catch (e) { console.error(e); } });
       const now = new Date().toISOString();
-      ops.forEach(o => { if (!o.del) { o.rec.updatedAt = now; o.rec.createdAt = o.rec.createdAt || now; o.rec.updatedBy = F.user || ''; } });
+      ops.forEach(o => { if (!o.del) { if (!o.rec.createdBy) o.rec.createdBy = o.rec.createdAt ? (o.rec.updatedBy || '') : (F.user || ''); o.rec.updatedAt = now; o.rec.createdAt = o.rec.createdAt || now; o.rec.updatedBy = F.user || ''; } });
       await F.db.be.commit(F.fid, ops);      // throws -> nothing applied in memory
       applyLocal(ops);
       F.hooks.afterCommit.forEach(h => { try { h(ops); } catch (e) { console.error(e); } });
