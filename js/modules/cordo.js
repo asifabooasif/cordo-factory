@@ -33,7 +33,7 @@
 
   /* ---------- 2. protection ---------- */
   const devUntil = () => +localStorage.getItem('cordo_dev_until') || 0;
-  const guarded = () => F.mode === 'cloud' && devUntil() < Date.now();
+  const guarded = () => (F.mode === 'cloud' || !!window.__DEMO__) && devUntil() < Date.now();
   const last = {};
   const record = what => { if (last[what] && Date.now() - last[what] < 60000) return; last[what] = Date.now();
     try { if (F.fid && F.db && F.role !== 'viewer') F.db.commit([{ col: 'sys_audit', rec: { id: F.uid(), at: new Date().toISOString(), user: F.user || '', action: 'SECURITY', col: '', ref: '', summary: what + ' — blocked · ' + navigator.platform + ' · ' + (navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/) || [''])[0] } }]).catch(() => { }); } catch (e) { } };
@@ -44,26 +44,42 @@
       <p><b>This is not allowed in CORDO.</b> Developer tools, viewing or saving the program, and changing data outside the screens are blocked for everyone.</p>
       <p class="cw-log">This attempt has been <b>recorded</b> — user <b>${esc(F.user || 'unknown')}</b>, this computer, ${new Date().toLocaleString('en-GB')} — and is visible to the owner in the Audit Trail.</p>
       <p class="cw-small">Misusing the company's system or copying its data can lead to disciplinary and legal action.</p>
-      ${sticky ? '<p class="cw-sticky"><b>Close the developer tools to continue working.</b></p>' : '<button class="cw-ok" disabled>I understand (3)</button>'}</div>`;
+      ${sticky ? '<p class="cw-sticky"><b>Close the developer tools to continue working.</b><br><small>If you did not open them: close any browser side panel and reset the zoom (Ctrl+0 / ⌘0).</small></p>' : '<button class="cw-ok" disabled>I understand (3)</button>'}</div>`;
     document.body.appendChild(ov); document.documentElement.classList.add('cordo-locked');
     if (!sticky) { const b = ov.querySelector('.cw-ok'); let n = 3; const t = setInterval(() => { n--; if (n > 0) b.textContent = 'I understand (' + n + ')'; else { clearInterval(t); b.disabled = false; b.textContent = 'I understand'; } }, 1000); b.onclick = () => { ov.remove(); ov = null; document.documentElement.classList.remove('cordo-locked'); }; } };
   const unlock = () => { if (ov && ov.classList.contains('sticky')) { ov.remove(); ov = null; document.documentElement.classList.remove('cordo-locked'); } };
+  const K = e => (e.code || '').replace(/^Key/, '').toUpperCase(), MOD = e => e.ctrlKey || e.metaKey;
   const KEYS = [
-    [e => e.key === 'F12', 'Opening the developer tools (F12)'],
-    [e => (e.ctrlKey || e.metaKey) && e.shiftKey && /^[ijcke]$/i.test(e.key), 'Opening the developer tools (Ctrl+Shift+' + '…)'],
-    [e => (e.ctrlKey || e.metaKey) && e.altKey && /^[ij]$/i.test(e.key), 'Opening the developer tools'],
-    [e => (e.ctrlKey || e.metaKey) && !e.shiftKey && /^u$/i.test(e.key), 'Viewing the page source (Ctrl+U)'],
-    [e => (e.ctrlKey || e.metaKey) && !e.shiftKey && /^s$/i.test(e.key), 'Saving the program page (Ctrl+S)'],
-    [e => (e.ctrlKey || e.metaKey) && !e.shiftKey && /^p$/i.test(e.key), 'Printing the whole screen (Ctrl+P) — use the Print buttons of each document or report'],
-    [e => (e.ctrlKey || e.metaKey) && !e.shiftKey && /^[ojhd]$/i.test(e.key), 'Browser shortcut']
+    [e => e.key === 'F12' || e.code === 'F12', 'Opening the developer tools'],
+    [e => MOD(e) && e.shiftKey && ['I', 'J', 'C', 'K', 'E', 'M'].includes(K(e)), 'Opening the developer tools'],
+    [e => MOD(e) && e.altKey && ['I', 'J', 'C', 'U', 'K'].includes(K(e)), 'Opening the developer tools'],
+    [e => MOD(e) && !e.shiftKey && !e.altKey && K(e) === 'U', 'Viewing the page source'],
+    [e => MOD(e) && !e.shiftKey && K(e) === 'S', 'Saving the program page'],
+    [e => MOD(e) && !e.shiftKey && !e.altKey && K(e) === 'P', 'Printing the whole screen — use the Print buttons of each document or report'],
+    [e => MOD(e) && !e.shiftKey && !e.altKey && ['O', 'J', 'H', 'D'].includes(K(e)), 'Browser shortcut']
   ];
   window.addEventListener('keydown', e => { if (!guarded()) return; const hit = KEYS.find(([f]) => f(e)); if (!hit) return;
-    e.preventDefault(); e.stopImmediatePropagation(); if (hit[1] === 'Browser shortcut') { F.toast && F.toast('Browser shortcuts are switched off in CORDO', 'warn'); return; } warn(hit[1].replace('Ctrl+Shift+…', 'Ctrl+Shift+' + e.key.toUpperCase())); }, true);
+    e.preventDefault(); e.stopImmediatePropagation(); if (hit[1] === 'Browser shortcut') { F.toast && F.toast('Browser shortcuts are switched off in CORDO', 'warn'); return; } warn(hit[1] + ' (' + [e.metaKey ? '⌘' : e.ctrlKey ? 'Ctrl' : '', e.altKey ? (navigator.platform.startsWith('Mac') ? '⌥' : 'Alt') : '', e.shiftKey ? 'Shift' : '', e.code === 'F12' ? 'F12' : K(e)].filter(Boolean).join('+') + ')'); }, true);
   window.addEventListener('contextmenu', e => { if (!guarded()) return; if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return; e.preventDefault(); F.toast && F.toast('Right-click is switched off in CORDO', 'warn'); }, true);
   window.addEventListener('dragstart', e => { if (guarded() && e.target && e.target.tagName === 'IMG') e.preventDefault(); }, true);
-  /* developer tools already open: a debugger statement only stops when they are open */
+  /* developer tools already open (from a shortcut, the browser menu, or a separate window):
+     1 · window size — docked tools make the page suddenly narrower / shorter than this computer's normal
+         (the normal gap is learnt while the page looks normal; browser zoom resets it);
+     2 · a debugger trap — it only stops when the tools are open, and keeps stopping them every second.
+     Either one locks the system. In the cloud version the user is signed out after 10 seconds. */
   const probe = new Function('debugger');
-  setInterval(() => { if (!guarded()) return unlock(); const t = performance.now(); probe(); if (performance.now() - t > 120) warn('The developer tools were opened', true); else unlock(); }, 1500);
+  let base = null, since = 0, outTimer = null;
+  const gaps = () => ({ w: window.outerWidth - window.innerWidth, h: window.outerHeight - window.innerHeight, dpr: window.devicePixelRatio, ow: window.outerWidth, oh: window.outerHeight });
+  const learn = g => { if (!base || base.dpr !== g.dpr || base.ow !== g.ow || base.oh !== g.oh) { if (!base || (g.w < 160 && g.h < 220)) base = g; } };
+  const sizeOpen = g => base && base.dpr === g.dpr && ((g.w - base.w > 180) || (g.h - base.h > 180));
+  const caught = how => { warn('The developer tools were opened' + (how ? ' — ' + how : ''), true); if (!since) since = Date.now();
+    if (F.mode === 'cloud' && !outTimer) outTimer = setTimeout(() => { outTimer = null; if (!ov) return; record('Signed out: developer tools stayed open'); try { (F.act.signOut || (() => location.reload()))(); } catch (e) { location.reload(); } }, 10000);
+    const c = ov && ov.querySelector('.cw-sticky'); if (c && F.mode === 'cloud') c.innerHTML = '<b>Close the developer tools now.</b> If they stay open, you will be signed out in 10 seconds.'; };
+  const clear = () => { since = 0; if (outTimer) { clearTimeout(outTimer); outTimer = null; } unlock(); };
+  window.addEventListener('resize', () => { const g = gaps(); if (!sizeOpen(g)) learn(g); });
+  setInterval(() => { if (!guarded()) return clear(); const g = gaps(); learn(g);
+    if (sizeOpen(g)) { caught('window'); setTimeout(() => { const t = performance.now(); probe(); }, 400); return; }
+    const t = performance.now(); probe(); if (performance.now() - t > 100) caught('debugger'); else clear(); }, 1000);
   F.act.devAllow = () => { if (!F.isOwner || !F.isOwner()) return F.toast('Only the owner can do this', 'err'); if (!F.ask('Allow developer tools on THIS computer for 60 minutes?\n\nOnly for fixing a problem with a technician you trust. It is recorded in the Audit Trail.')) return; localStorage.setItem('cordo_dev_until', String(Date.now() + 3600e3)); record('Owner allowed developer tools for 60 minutes'); F.toast('Developer tools allowed on this computer for 60 minutes', 'ok'); F.render(); };
   F.act.devBlock = () => { localStorage.removeItem('cordo_dev_until'); F.toast('Protection is back on', 'ok'); F.render(); };
 
