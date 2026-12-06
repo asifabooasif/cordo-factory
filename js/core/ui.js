@@ -34,7 +34,7 @@
     }).join('');
   };
   F.render = () => {
-    const id = F.cur(), r = F.routes[id] || F.routes.dashboard;
+    const id0 = F.cur(), deny = F.fid && F.routeAllowed && F.routes[id0] && !F.routeAllowed(id0), id = id0, r = deny ? { title: 'No access', render: () => `<div class="card"><h2>🔒 No access</h2><p>Your role (<b>${F.esc(F.roleLabel ? F.roleLabel(F.role) : F.role)}</b>) does not include this screen. Ask the owner if you need it.</p></div>` } : (F.routes[id0] || F.routes.dashboard);
     F.renderNav();
     if (!F.fid) return;
     F.$('pt').textContent = r.title;

@@ -9,7 +9,7 @@
   const SS = (k, v) => localStorage.setItem(k + '_' + F.fid, JSON.stringify(v));
 
   /* ======================= NOTIFICATIONS ======================= */
-  const KINDS = { sale: 'Sales & receipts', purchase: 'Purchases & supplier payments', pay: 'Salaries, wages & advances paid', prod: 'Production & releases', cheque: 'Cheques', cancel: 'Cancellations', msg: 'Messages from the owner' };
+  const KINDS = { security: 'Security & approvals', sale: 'Sales & receipts', purchase: 'Purchases & supplier payments', pay: 'Salaries, wages & advances paid', prod: 'Production & releases', cheque: 'Cheques', cancel: 'Cancellations', msg: 'Messages from the owner' };
   const nset = () => Object.assign({ popup: false, kinds: Object.keys(KINDS) }, LS('ferp_nset', {}));
   /* create notification records inside the same save as the transaction */
   F.hooks.beforeCommit.push(ops => {
@@ -30,7 +30,7 @@
     ops.filter(o => o.col === 'acc_journal' && !o.del && o.rec.src && ['paypay', 'advance'].includes(o.rec.src.t) && !o.rec.void).forEach(o => o.rec.lines.filter(l => l.dr && l.e && ['2200', '1250', '1255'].includes(l.a)).forEach(l => add('pay', 'Paid Rs ' + F.m(l.dr) + ' to ' + F.ename(l.e), l.a === '2200' ? 'Salary / wages' : l.a === '1250' ? 'Salary advance' : 'Staff loan', 'payroll')));
   });
   const readSet = () => new Set(LS('ferp_nread', []));
-  const notes = () => { const k = nset().kinds; return F.rows('sys_notify').filter(n => k.includes(n.kind)).sort((a, b) => b.at.localeCompare(a.at)); };
+  const notes = () => { const k = nset().kinds; return F.rows('sys_notify').filter(n => (k.includes(n.kind) || n.kind === 'security') && (n.kind !== 'security' || F.isOwner() || n.to === F.user)).sort((a, b) => b.at.localeCompare(a.at)); };
   let AL = null, ALv = -1;
   F.alerts = () => {
     if (ALv === F.dver() && AL) return AL;

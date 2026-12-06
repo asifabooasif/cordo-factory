@@ -32,12 +32,12 @@
   const tok = async () => G.live() ? G.token : G.connect(true);
   const api = async (url, o) => { const t = await tok(); const r = await fetch(url, Object.assign({}, o, { headers: Object.assign({ Authorization: 'Bearer ' + t }, (o || {}).headers || {}) })); if (!r.ok) { const x = await r.text(); throw new Error('Google Drive: ' + r.status + ' ' + x.slice(0, 160)); } return r.status === 204 ? null : r.json(); };
   const folder = async (name, parent) => { const k = (parent || 'root') + '/' + name; if (G.folders[k]) return G.folders[k]; const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false` + (parent ? ` and '${parent}' in parents` : '')); const f = await api('https://www.googleapis.com/drive/v3/files?fields=files(id)&q=' + q); if (f.files && f.files[0]) return (G.folders[k] = f.files[0].id); const c = await api('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: parent ? [parent] : undefined }) }); return (G.folders[k] = c.id); };
-  G.upload = async (blob, name, kind, desc) => {
+  G.upload = async (blob, name, kind, desc, opt) => {
     const root = await folder(cfg().root), co = await folder((F.factory && F.factory.name) || 'Company', root), sub = await folder(kind || 'Other', co);
     const meta = { name, parents: [sub], description: desc || '' }, b = '-------ferp' + Date.now();
     const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${blob.type || 'image/jpeg'}\r\n\r\n`, blob, `\r\n--${b}--`]);
     const f = await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
-    if (cfg().share) await api(`https://www.googleapis.com/drive/v3/files/${f.id}/permissions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) }).catch(() => { });
+    if (cfg().share && !(opt && opt.private)) await api(`https://www.googleapis.com/drive/v3/files/${f.id}/permissions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) }).catch(() => { });
     return f;
   };
   G.remove = id => api('https://www.googleapis.com/drive/v3/files/' + id, { method: 'DELETE' }).catch(() => { });

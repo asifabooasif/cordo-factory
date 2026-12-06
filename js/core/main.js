@@ -8,7 +8,8 @@
   /* Firebase project: cordo-factory (fresh database, organised layout — see firebase/FIRESTORE-STRUCTURE.md) */
   const FIREBASE = {
     apiKey: 'AIzaSyCGn7sw9DtSG3tM5O6ohK29FXllQhKgD3M', authDomain: 'cordo-factory.firebaseapp.com', projectId: 'cordo-factory',
-    storageBucket: 'cordo-factory.firebasestorage.app', messagingSenderId: '292596157526', appId: '1:292596157526:web:62efd4a23c99f92205bff7', measurementId: 'G-XNSPBR6MTY'
+    storageBucket: 'cordo-factory.firebasestorage.app', messagingSenderId: '292596157526', appId: '1:292596157526:web:62efd4a23c99f92205bff7', measurementId: 'G-XNSPBR6MTY',
+    appCheckKey: ''   /* reCAPTCHA v3 site key for App Check — see Security Center → App Check */
   };
   /* the OLD project — only read, only when you bring the old system's data across (Data → From old cloud factory) */
   F.OLD_FIREBASE = {
@@ -18,7 +19,7 @@
   F.OWNER = 'asifabooasif@gmail.com';
   F.user = ''; F.role = 'viewer'; F.profile = null; F.fid = ''; F.factory = null; F.mode = localStorage.getItem('ferp_mode') || '';
   F.isOwner = () => F.role === 'owner' && (F.mode === 'local' || (F.profile && F.profile.role === 'owner'));
-  F.canEdit = () => F.role === 'owner' || F.role === 'accountant';
+  F.canEdit = () => ['owner', 'accountant', 'sales', 'store', 'production', 'payroll'].includes(F.role);
 
   F.syncState = (t, lv) => { const e = F.$('sync'); if (e) { e.textContent = t; e.className = 'sync ' + (lv || ''); } };
   const gate = (html, lamp) => { const g = F.$('gate'); if (lamp && F.loginFx) { g.innerHTML = F.loginFx.wrap(`<div class="gc">${html}</div>`); g.hidden = false; F.loginFx.bind(g); } else { g.innerHTML = `<div class="gc">${html}</div>`; g.hidden = false; } };
@@ -74,15 +75,17 @@
     const slow = setTimeout(() => { const e = F.$('bootslow'); if (e) e.hidden = false; }, 6000);
     /* app first, then auth + firestore together (was one after another) */
     const SDK = n => 'https://www.gstatic.com/firebasejs/10.12.2/firebase-' + n + '-compat.js';
-    try { await load(SDK('app')); await Promise.all([load(SDK('auth')), load(SDK('firestore'))]); }
+    try { await load(SDK('app')); await Promise.all([load(SDK('auth')), load(SDK('firestore'))].concat(FIREBASE.appCheckKey ? [load(SDK('app-check'))] : [])); }
     catch (e) { return gate(`<h2>Offline</h2><p>Cannot reach Firebase. Check the internet connection and reload.</p><button class="btn" data-act="switchMode">Use this computer only</button>`); }
     firebase.initializeApp(FIREBASE);
+    /* App Check: only this app (not scripts using the keys) may use the database — see Security Center → App Check */
+    if (FIREBASE.appCheckKey && firebase.appCheck) try { firebase.appCheck().activate(FIREBASE.appCheckKey, true); } catch (e) { console.warn('App Check', e); }
     step('Opening this computer\'s copy…');
     await F.db.init('cloud');
     step('Checking sign-in…');
     firebase.auth().onAuthStateChanged(async u => {
       clearTimeout(slow);
-      if (!u) return gate(`<div class="lx-eyebrow">LANKA FACTORY ERP</div><h2>Sign in</h2><p class="lx-sub">Use your Google account. Only people added by the owner can enter.</p><button class="btn p big gbig" data-act="signIn">Continue with Google</button><p id="gerr" class="bad sm gerr"></p><button class="btn sm" data-act="switchMode">Change data location</button><div class="lx-hint">💡 Click the lamp</div>`, true);
+      if (!u) return gate(`<div class="lx-eyebrow">CORDO · FACTORY ERP</div><h2>Sign in</h2><p class="lx-sub">Use your Google account. Only people added by the owner can enter.</p><button class="btn p big gbig" data-act="signIn">Continue with Google</button><p id="gerr" class="bad sm gerr"></p><button class="btn sm" data-act="switchMode">Change data location</button><div class="lx-hint">💡 Click the lamp</div>`, true);
       F.user = u.email.toLowerCase();
       step('Loading your access…');
       const ref = firebase.firestore().collection('users').doc(F.user);
@@ -139,11 +142,11 @@
     localStorage.setItem('ferp_fid', fid);
     await F.db.open(fid);
     /* first open: chart of accounts + settings */
-    if (!F.rows('acc_accounts').length && F.canEdit()) await F.db.commit(F.seedAccounts().map(a => ({ col: 'acc_accounts', rec: a })).concat([{ col: 'sys_settings', rec: { id: 'main', company: F.factory.name } }]));
-    else if (F.canEdit()) { /* add newly introduced standard accounts — only after the server copy is in, never from a partial local copy */ const seedMissing = async () => { if (F.fid !== fid) return; const miss = F.seedAccounts().filter(a => !F.acct(a.code)); if (miss.length) await F.db.commit(miss.map(a => ({ col: 'acc_accounts', rec: a }))).catch(e => console.warn(e)); }; if (F.db.be.ready) F.db.be.ready.then(seedMissing); else await seedMissing(); }
+    if (!F.rows('acc_accounts').length && ['owner', 'accountant'].includes(F.role)) await F.db.commit(F.seedAccounts().map(a => ({ col: 'acc_accounts', rec: a })).concat([{ col: 'sys_settings', rec: { id: 'main', company: F.factory.name } }]));
+    else if (['owner', 'accountant'].includes(F.role)) { /* add newly introduced standard accounts — only after the server copy is in, never from a partial local copy */ const seedMissing = async () => { if (F.fid !== fid) return; const miss = F.seedAccounts().filter(a => !F.acct(a.code)); if (miss.length) await F.db.commit(miss.map(a => ({ col: 'acc_accounts', rec: a }))).catch(e => console.warn(e)); }; if (F.db.be.ready) F.db.be.ready.then(seedMissing); else await seedMissing(); }
     F.$('fsel').innerHTML = F.facs.map(f => `<option value="${f.id}" ${f.id === fid ? 'selected' : ''}>${F.esc(f.name)}</option>`).join('');
     F.$('fsel').hidden = F.facs.length < 2;
-    F.$('urole').textContent = { owner: 'Owner', accountant: 'Accountant', viewer: 'View only' }[F.role];
+    F.$('urole').textContent = F.roleLabel ? F.roleLabel(F.role) : F.role;
     document.body.classList.toggle('ro', !F.canEdit());
     F.syncState(F.mode === 'cloud' ? '☁️ Firebase linked · live' : 'This computer', 'ok');
     ungate(); F.render();

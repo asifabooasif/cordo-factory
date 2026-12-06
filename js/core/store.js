@@ -18,7 +18,7 @@
    ============================================================================ */
 (F => {
   F.COLS = {
-    sys_settings: 'Settings', sys_counters: 'Document numbers', sys_audit: 'Audit trail', sys_notify: 'Notifications & messages', sys_usage: 'Cloud usage', sys_pictures: 'Pictures kept in the system (when Google Drive is not connected)',
+    sys_settings: 'Settings', sys_counters: 'Document numbers', sys_audit: 'Audit trail', sys_approvals: 'Approval requests', bnk_cashcounts: 'Cash counts', sys_signins: 'Sign-ins & devices', sys_notify: 'Notifications & messages', sys_usage: 'Cloud usage', sys_pictures: 'Pictures kept in the system (when Google Drive is not connected)',
     mst_items: 'Items (materials, misc, finished goods) incl. BOM', mst_variants: 'Colour packs / SKUs',
     mst_parties: 'Customers & suppliers', mst_employees: 'Employees', mst_operations: 'Operations & piece rates',
     acc_accounts: 'Chart of accounts', acc_journal: 'Journal entries (general ledger)', acc_assets: 'Fixed assets',
@@ -118,7 +118,7 @@
       Cloud.unsub.forEach(u => u()); Cloud.unsub = []; Cloud.attachedAt = Date.now();
       const M = Cloud.mirror(fid), TS = firebase.firestore.Timestamp;
       let saveT = null; const saveSync = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(Cloud.syncKey(fid), JSON.stringify(sync)); } catch (e) { } }, 400); };
-      Cloud.ready = Promise.all(COLS.map(c => new Promise(res => {
+      Cloud.ready = Promise.all(COLS.filter(c => !F.colReadable || F.colReadable(c)).map(c => new Promise(res => {
         let first = true, q = base.collection(c);
         if (have) q = q.where('_srv', '>', TS.fromMillis(Math.max(0, (sync[c] || 0) - 2000)));
         const u = q.onSnapshot(snap => {
@@ -157,7 +157,7 @@
     async saveFactory(f) { await Cloud.fs.collection('factories').doc(f.id).set(clean(f), { merge: true }); },
     async deleteFactory(fid) {
       const base = Cloud.fs.collection('factories').doc(fid);
-      for (const c of COLS) { for (;;) { const s = await base.collection(c).limit(400).get(); if (s.empty) break; const b = Cloud.fs.batch(); s.docs.forEach(d => b.delete(d.ref)); await b.commit(); } }
+      for (const c of COLS.filter(c => !['sys_audit', 'sys_signins'].includes(c))) { for (;;) { const s = await base.collection(c).limit(400).get(); if (s.empty) break; const b = Cloud.fs.batch(); s.docs.forEach(d => b.delete(d.ref)); await b.commit(); } }
       await base.delete();
     },
     stop() { Cloud.unsub.forEach(u => u()); Cloud.unsub = []; Cloud.fid = ''; }
@@ -177,6 +177,7 @@
     async commit(ops) {
       if (!F.fid) throw new Error('No factory is open');
       if (F.role === 'viewer') throw new Error('You have view-only access');
+      if (!(F.S && F.S._secSkip)) for (const g of (F.hooks.guard || [])) await g(ops);   /* security & wrong-entry guards — may ask, may refuse */
       (F.hooks.beforeCommit || []).forEach(h => { try { h(ops); } catch (e) { console.error(e); } });
       const now = new Date().toISOString();
       ops.forEach(o => { if (!o.del) { if (!o.rec.createdBy) o.rec.createdBy = o.rec.createdAt ? (o.rec.updatedBy || '') : (F.user || ''); o.rec.updatedAt = now; o.rec.createdAt = o.rec.createdAt || now; o.rec.updatedBy = F.user || ''; } });
