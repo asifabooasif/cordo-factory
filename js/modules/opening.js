@@ -49,7 +49,29 @@
       const col = sec === 'cust' ? 'sal_invoices' : 'pur_bills', kind = sec === 'cust' ? 'inv' : 'bill', acc = sec === 'cust' ? '1200' : '2000';
       const docs = F.rows(col).filter(d => d.opening && d.status !== 'cancelled'), used = new Set(), keyOf = (p, amt, d, ref) => [p, amt, d, ref || ''].join('|');
       const docKey = d => keyOf(d.party, d.total, d.date, d.ref != null && d.ref !== '' ? d.ref : (d.no.split(' ').slice(1).join(' ') || ''));
-      const L2 = []; let n = docs.length;
+      /* Nothing matched to receipts / payments yet → rebuild this step cleanly, so 1200 / 2000 always equals
+         the open opening invoices. This avoids the add-and-remove-the-same-invoice churn that could leave the
+         ledger balance at 0 while the opening invoice still shows as open. */
+      if (!docs.some(d => F.docPaid(kind, d.id))) {
+        /* Robust rebuild: reverse EVERY opening journal that hit this section's control account —
+           not only the ones this device's settings tracked. On multi-user / multi-device setups each
+           device created its own opening journals, so stray self-cancelling entries could survive and
+           keep the balance at 0. This sweeps them all, then posts the step fresh from the current lines. */
+        const ctrl = sec === 'cust' ? ['1200', '2400'] : ['2000', '1260'], lbl = SEC.find(x => x[0] === sec)[1];
+        F.rows('acc_journal').filter(j => !j.void && (j.src || {}).t === 'opening' && (j.narr || '').indexOf(lbl) >= 0 && (j.lines || []).some(l => ctrl.includes(l.a))).forEach(j => t.voidJe(j.id, 'opening re-posted'));
+        F.rows(col).filter(d => d.opening && d.status !== 'cancelled').forEach(d => t.put(col, Object.assign(F.clone(d), { status: 'cancelled' })));
+        const L0 = []; let i0 = 0;
+        rows.forEach(r => { lineOk(r); if (r.adv > 0) L0.push(advLine(sec, r.p, r.adv)); if (!(r.amt > 0)) return;
+          const id = F.uid(), no = 'OB-' + (sec === 'cust' ? 'INV' : 'BILL') + '-' + String(++i0).padStart(3, '0') + (r.ref ? ' ' + r.ref : ''), d2 = /^\d{4}-\d\d-\d\d$/.test(r.d || '') ? r.d : date;
+          if (sec === 'cust') { L0.push({ a: '1200', dr: r.amt, p: r.p, memo: no }); t.put('sal_invoices', { id, no, ref: r.ref || '', date: d2, due: dueOf(r.p, d2), party: r.p, lines: [], gross: r.amt, disc: 0, net: r.amt, vat: 0, total: r.amt, opening: true, status: 'posted' }); }
+          else { L0.push({ a: '2000', cr: r.amt, p: r.p, memo: no }); t.put('pur_bills', { id, no, ref: r.ref || '', date: d2, due: dueOf(r.p, d2), party: r.p, lines: [], exp: [], vat: 0, total: r.amt, opening: true, status: 'posted' }); } });
+        if (!L0.length) { o.sections[sec] = { je: '', rows, total: 0, at: new Date().toISOString() }; t.put('sys_settings', o); t.audit('opening', 'acc_journal', sec, 'cleared'); return; }
+        const net0 = F.sum(L0, l => (l.dr || 0) - (l.cr || 0)); L0.push(net0 > 0 ? { a: '3200', cr: net0 } : { a: '3200', dr: -net0 });
+        const je0 = t.post({ date, narr: 'Opening balances — ' + SEC.find(x => x[0] === sec)[1], src: { t: 'opening', id: 'OB-' + sec, no: 'OB-' + sec }, lines: L0 });
+        o.sections[sec] = { je: je0.id, rows, total: Math.abs(net0), at: new Date().toISOString() };
+        t.put('sys_settings', o); t.audit('opening', 'acc_journal', sec, F.m(Math.abs(net0))); return;
+      }
+      const L2 = []; let n = F.rows(col).filter(d => d.opening).reduce((mx, d) => { const mm = /OB-(?:INV|BILL)-0*(\d+)/.exec(d.no || ''); return mm ? Math.max(mx, +mm[1]) : mx; }, 0);
       rows.forEach(r => { lineOk(r); if (!(r.amt > 0)) return; const d = /^\d{4}-\d\d-\d\d$/.test(r.d || '') ? r.d : date, hit = docs.find(x => !used.has(x.id) && docKey(x) === keyOf(r.p, r.amt, d, r.ref)); if (hit) { used.add(hit.id); return; }
         const id = F.uid(), no = 'OB-' + (sec === 'cust' ? 'INV' : 'BILL') + '-' + String(++n).padStart(3, '0') + (r.ref ? ' ' + r.ref : '');
         if (sec === 'cust') { L2.push({ a: acc, dr: r.amt, p: r.p, memo: no }); t.put(col, { id, no, ref: r.ref || '', date: d, due: dueOf(r.p, d), party: r.p, lines: [], gross: r.amt, disc: 0, net: r.amt, vat: 0, total: r.amt, opening: true, status: 'posted' }); }

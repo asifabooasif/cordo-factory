@@ -113,7 +113,7 @@
       if (o.col === 'pur_bills') (d.lines || []).filter(l => l.item && l.rate).forEach(l => { const av = F.avgCost(l.item, l.variant); if (av > 0 && (l.rate > av * 3 || l.rate < av / 3)) warnI.add(`${no}: ${F.skuLabel(l.item, l.variant)} at ${m(l.rate)} — the average cost is ${m(Math.round(av))}.`); });
       if (o.col === 'pur_payments') { const h = F.live('pur_payments').filter(p => p.party === d.party).map(p => p.amount); if (h.length >= 3) { const avg = F.sum(h) / h.length; if (d.amount > avg * 3 && d.amount > 5000000) warnI.add(`${no}: payment of ${m(d.amount)} to ${F.pname(d.party)} — usually about ${m(Math.round(avg))}.`); } } });
     /* 3 · double entries */
-    if (S.dupCheck) newDocs.filter(o => DUPC[o.col]).forEach(o => { const d = o.rec, v = DUPC[o.col](d), who = d.party || d.payee; if (!v || !who) return;
+    if (S.dupCheck) newDocs.filter(o => DUPC[o.col] && !o.rec.opening).forEach(o => { const d = o.rec, v = DUPC[o.col](d), who = d.party || d.payee; if (!v || !who) return;
       const twin = F.live(o.col).find(x => x.id !== d.id && (x.party || x.payee) === who && DUPC[o.col](x) === v && x.date === d.date && x.createdAt && Date.now() - new Date(x.createdAt) < 864e5);
       if (twin) warnI.add(`Looks like a double entry: ${twin.no} for ${F.pname(who) || who} of ${m(v)} on ${fd(d.date)} was entered ${String(twin.createdAt).slice(11, 16)} by ${F.who ? F.who(twin.createdBy || twin.updatedBy) : ''}.`); });
     /* 4 · cash in hand below zero */
