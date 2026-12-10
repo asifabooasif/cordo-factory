@@ -144,13 +144,47 @@
       }))).then(() => { if (!sync.__full && Cloud.fid === fid) { sync.__full = Date.now(); saveSync(); } });
       Cloud.resync = async (full) => { if (full) { sync = {}; try { localStorage.removeItem(Cloud.syncKey(fid)); } catch (e) { } try { await Local.deleteFactory(M); } catch (e) { } COLS.forEach(c => data[c] = new Map()); version++; } Cloud.attach(fid, base, sync, !full && !!sync.__full); return Cloud.ready; };
     },
-    commit(fid, ops) {
+    /* NUMBER RESERVATION — online, the document numbers of a save are reserved on the server in one atomic step.
+       If another computer used the same numbers since this one last synced, this save's numbers move forward
+       (INV-00012 → INV-00013 everywhere in this save: document, ledger entry, stock lines), so a number is never
+       given twice. Offline the save is queued as before (the Accounting Brain repairs any clash later). */
+    async reserve(base, ops) {
+      const cops = ops.filter(o => !o.del && o.col === 'sys_counters' && o.rec && o.rec._base != null);
+      if (!cops.length || (typeof navigator !== 'undefined' && navigator.onLine === false) || !Cloud.fs.runTransaction) return false;
+      const SRV = firebase.firestore.FieldValue.serverTimestamp();
+      const run = Cloud.fs.runTransaction(async t => {
+        const refs = cops.map(o => base.collection('sys_counters').doc(o.rec.id)), snaps = [];
+        for (const r of refs) snaps.push(await t.get(r));
+        const shift = {};
+        snaps.forEach((s, i) => { const o = cops[i], d = s && s.exists ? (typeof s.data === 'function' ? s.data() : s.data) || {} : {}, sn = +d.n || 0;
+          shift[o.rec.id] = Math.max(0, sn - o.rec._base); const rec = clean(o.rec); delete rec._base; rec.n = o.rec.n + shift[o.rec.id]; t.set(refs[i], Object.assign(rec, { _srv: SRV })); });
+        return shift;
+      });
+      let shift; try { shift = await Promise.race([run, new Promise((_, rej) => setTimeout(() => rej(new Error('no answer in 8 s')), 8000))]); }
+      catch (e) { console.warn('number reservation skipped:', e.message); return false; }
+      F.usage && F.usage.add('r', 'sys_counters', cops.length);
+      const map = {};
+      cops.forEach(o => { const s = shift[o.rec.id]; if (s) { for (let k = o.rec._base + 1; k <= o.rec.n; k++) map[o.rec.id + '-' + String(k).padStart(5, '0')] = o.rec.id + '-' + String(k + s).padStart(5, '0'); o.rec.n += s; } o.reserved = true; });
+      const keys = Object.keys(map);
+      if (keys.length) {
+        const re = new RegExp('(^|[^A-Za-z0-9])(' + keys.map(k => k.replace(/-/g, '\\-')).join('|') + ')(?![0-9])', 'g');
+        ops.forEach(o => { if (o.del || !o.rec || o.col === 'sys_counters') return; const j = JSON.stringify(o.rec), j2 = j.replace(re, (x, p, n) => p + map[n]); if (j2 !== j) { const r2 = JSON.parse(j2); Object.keys(o.rec).forEach(k => delete o.rec[k]); Object.assign(o.rec, r2); } });
+        const shown = keys.filter(k => !/^JV-/.test(k));
+        if (shown.length && F.toast) setTimeout(() => F.toast('Another computer had just used ' + shown.join(', ') + ' — saved as ' + shown.map(k => map[k]).join(', ') + ' instead', 'ok'), 50);
+        F.lastNumberShift = map;
+      }
+      return true;
+    },
+    async commit(fid, ops) {
       const base = Cloud.fs.collection('factories').doc(fid), chunks = [], SRV = firebase.firestore.FieldValue.serverTimestamp();
+      await Cloud.reserve(base, ops);
+      const all = ops; ops = ops.filter(o => !o.reserved);   /* counters reserved in the transaction are already written */
+      ops.forEach(o => { if (!o.del && o.rec && '_base' in o.rec) delete o.rec._base; });
       for (let i = 0; i < ops.length; i += 450) chunks.push(ops.slice(i, i + 450));
       if (chunks.length > 1) console.warn('Large commit split into', chunks.length, 'batches');
       /* this computer's copy first (so it opens instantly next time), then the cloud */
-      Local.commit(Cloud.mirror(fid), ops.map(o => o.del ? { col: o.col, id: o.id, del: true } : { col: o.col, rec: o.rec })).catch(() => { });
-      F.usage && ops.forEach(o => F.usage.add('w', o.col, 1)); F.usage && F.usage.add('r', '_rules', chunks.length);   /* rules read the access record once per batch */
+      Local.commit(Cloud.mirror(fid), all.map(o => o.del ? { col: o.col, id: o.id, del: true } : { col: o.col, rec: o.rec })).catch(() => { });
+      F.usage && all.forEach(o => F.usage.add('w', o.col, 1)); F.usage && F.usage.add('r', '_rules', chunks.length);   /* rules read the access record once per batch */
       /* resolves at once when offline (Firestore keeps the batch in its local queue); errors are reported.
          A delete becomes a small marker {_del:true} so every computer's copy removes it too. */
       const ps = chunks.map(ch => { const b = Cloud.fs.batch(); ch.forEach(o => { const r = base.collection(o.col).doc(o.del ? o.id : o.rec.id); if (o.del) b.set(r, { id: o.id, _del: true, _srv: SRV }); else b.set(r, Object.assign(clean(o.rec), { _srv: SRV })); }); return b.commit(); });
@@ -183,8 +217,11 @@
       if (!(F.S && F.S._secSkip)) for (const g of (F.hooks.guard || [])) await g(ops);   /* security & wrong-entry guards — may ask, may refuse */
       (F.hooks.beforeCommit || []).forEach(h => { try { h(ops); } catch (e) { console.error(e); } });
       const now = new Date().toISOString();
+      /* a record written as a fresh object over an existing one keeps its original creator (server rules check this) */
+      ops.forEach(o => { if (!o.del && o.rec && o.rec.id) { const ex = data[o.col] && data[o.col].get(o.rec.id); if (ex && !o.rec.createdBy && ex.createdBy) { o.rec.createdBy = ex.createdBy; if (!o.rec.createdAt && ex.createdAt) o.rec.createdAt = ex.createdAt; } } });
       ops.forEach(o => { if (!o.del) { if (!o.rec.createdBy) o.rec.createdBy = o.rec.createdAt ? (o.rec.updatedBy || '') : (F.user || ''); o.rec.updatedAt = now; o.rec.createdAt = o.rec.createdAt || now; o.rec.updatedBy = F.user || ''; } });
       await F.db.be.commit(F.fid, ops);      // throws -> nothing applied in memory
+      ops.forEach(o => { if (!o.del && o.rec && '_base' in o.rec) delete o.rec._base; });
       applyLocal(ops);
       F.hooks.afterCommit.forEach(h => { try { h(ops); } catch (e) { console.error(e); } });
     },

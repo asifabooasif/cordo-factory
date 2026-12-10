@@ -49,7 +49,7 @@
   const SYS_ONLY = ['1300', '1310', '1320', '5291'];
 
   F.tx = () => {
-    const ops = [], ctr = {}, sd = {}, jes = [], voided = new Set();
+    const ops = [], ctr = {}, ctb = {}, sd = {}, jes = [], voided = new Set();
     const T = {
       ops, notes: [], warns: [],
       note(h) { T.notes.push(h); }, warn(h) { T.warns.push(h); },
@@ -57,7 +57,7 @@
       del(col, id) { ops.push({ col, id, del: true }); },
       /* next number for a prefix — never below the highest number already used (records brought from the old
          system or a backup keep their codes, e.g. EMP-00001, while the counter may still be at 0) */
-      no(p) { const c = F.get('sys_counters', p); if (ctr[p] == null) ctr[p] = Math.max((c && c.n) || 0, F.maxUsedNo ? F.maxUsedNo(p) : 0); ctr[p]++; return p + '-' + String(ctr[p]).padStart(5, '0'); },
+      no(p) { const c = F.get('sys_counters', p); if (ctr[p] == null) { ctr[p] = Math.max((c && c.n) || 0, F.maxUsedNo ? F.maxUsedNo(p) : 0); ctb[p] = ctr[p]; } ctr[p]++; return p + '-' + String(ctr[p]).padStart(5, '0'); },
       audit(action, col, ref, summary) { T.put('sys_audit', { at: new Date().toISOString(), user: F.user || '', action, col, ref: ref || '', summary: summary || '' }); },
 
       /* ---- journal ---- */
@@ -130,7 +130,9 @@
       },
 
       async commit() {
-        Object.keys(ctr).forEach(p => T.put('sys_counters', { id: p, n: ctr[p] }));
+        /* the counter keeps its first 'created by' stamp (the server rules check it); _base = where this save started counting,
+           so the cloud can move these numbers forward if another computer took them meanwhile */
+        Object.keys(ctr).forEach(p => T.put('sys_counters', Object.assign(F.clone(F.get('sys_counters', p) || {}), { id: p, n: ctr[p], _base: ctb[p] })));
         await F.db.commit(ops);
         return T;
       }
