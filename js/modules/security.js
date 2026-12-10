@@ -56,7 +56,7 @@
   };
   F.roleLabel = r => (F.ROLES[r] || {}).l || r;
   F.routeAllowed = id => { const R = F.ROLES[F.role]; return !R || !R.routes || R.routes.includes(id) || ['security', 'guide'].includes(id); };
-  F.colWritable = c => { if (F.role === 'owner' || F.role === 'accountant') return true; if (F.role === 'viewer') return false; const R = F.ROLES[F.role]; return !R || !R.w || COMMONW.test(c) || R.w.test(c); };
+  F.colWritable = c => { if (F.role === 'owner' || F.role === 'accountant' || c === 'sys_usage') return true; if (F.role === 'viewer') return false; const R = F.ROLES[F.role]; return !R || !R.w || COMMONW.test(c) || R.w.test(c); };
   F.colReadable = c => !(/^pay_/.test(c) && (['sales', 'store'].includes(F.role) || (F.role === 'production' && c !== 'pay_attendance' && c !== 'pay_calendar')));
   F.canSeeCost = () => F.role !== 'sales';
   /* landing page for limited roles */

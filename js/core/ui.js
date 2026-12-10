@@ -79,6 +79,9 @@
   F.empty = (t, btn) => `<div class="empty"><div>📭</div><p>${t}</p>${btn || ''}</div>`;
   F.tabs = (r, list, cur) => `<div class="tabs">${list.map(([id, l]) => `<button class="${id === cur ? 'on' : ''}" data-act="tab" data-id="${r}|${id}">${l}</button>`).join('')}</div>`;
   F.act.tab = v => { const [r, t] = v.split('|'); F.st(r).tab = t; F.render(); };
+  /* cancelled documents are hidden from the lists unless the user chooses to show them */
+  F.showCx = () => { try { return localStorage.getItem('cordo_showcx') === '1'; } catch (e) { return false; } };
+  F.cxF = d => F.showCx() || !['cancelled', 'void'].includes(d && d.status);
   F.head = (title, actions, sub) => `<div class="ph"><div><h2>${title}</h2>${sub ? `<p class="muted">${sub}</p>` : ''}</div><div class="pa">${actions || ''}</div></div>`;
 
   /* table with optional quick-filter box. cols: [[header, fn(row), 'r'|'' , total-fn?]] */

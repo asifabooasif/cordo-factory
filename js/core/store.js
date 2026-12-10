@@ -119,12 +119,15 @@
       const M = Cloud.mirror(fid), TS = firebase.firestore.Timestamp;
       let saveT = null; const saveSync = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(Cloud.syncKey(fid), JSON.stringify(sync)); } catch (e) { } }, 400); };
       Cloud.ready = Promise.all(COLS.filter(c => !F.colReadable || F.colReadable(c)).map(c => new Promise(res => {
-        let first = true, q = base.collection(c);
+        let first = true, srvFirst = true, q = base.collection(c);
         if (have) q = q.where('_srv', '>', TS.fromMillis(Math.max(0, (sync[c] || 0) - 2000)));
-        const u = q.onSnapshot(snap => {
+        const u = q.onSnapshot({ includeMetadataChanges: true }, snap => {
           if (Cloud.fid !== fid) return;
           const ch = snap.docChanges(), put = [], del = [];
-          if (!snap.metadata.fromCache) F.usage && F.usage.add('r', c, first ? Math.max(1, ch.length) : ch.length);
+          /* Firebase bills the whole result of a new query (at least 1 read) when the SERVER answers — with the offline
+             cache on, the first event usually comes from the cache, so count on the first server answer, not the first event.
+             The security rules also read the user's access record once per query (counted as 'Security rule checks'). */
+          if (!snap.metadata.fromCache && F.usage) { if (srvFirst) { srvFirst = false; F.usage.add('r', c, Math.max(1, snap.size)); F.usage.add('r', '_rules', 1); } else if (ch.length) F.usage.add('r', c, ch.length); }
           ch.forEach(x => {
             const id = x.doc.id;
             if (x.type === 'removed') { if (!have || !x.doc.exists) { data[c].delete(id); del.push(id); } return; }   /* hard delete by an older version */
@@ -147,7 +150,7 @@
       if (chunks.length > 1) console.warn('Large commit split into', chunks.length, 'batches');
       /* this computer's copy first (so it opens instantly next time), then the cloud */
       Local.commit(Cloud.mirror(fid), ops.map(o => o.del ? { col: o.col, id: o.id, del: true } : { col: o.col, rec: o.rec })).catch(() => { });
-      F.usage && ops.forEach(o => F.usage.add('w', o.col, 1));
+      F.usage && ops.forEach(o => F.usage.add('w', o.col, 1)); F.usage && F.usage.add('r', '_rules', chunks.length);   /* rules read the access record once per batch */
       /* resolves at once when offline (Firestore keeps the batch in its local queue); errors are reported.
          A delete becomes a small marker {_del:true} so every computer's copy removes it too. */
       const ps = chunks.map(ch => { const b = Cloud.fs.batch(); ch.forEach(o => { const r = base.collection(o.col).doc(o.del ? o.id : o.rec.id); if (o.del) b.set(r, { id: o.id, _del: true, _srv: SRV }); else b.set(r, Object.assign(clean(o.rec), { _srv: SRV })); }); return b.commit(); });
@@ -176,7 +179,7 @@
     deleteFactory: fid => F.db.be.deleteFactory(fid),
     async commit(ops) {
       if (!F.fid) throw new Error('No factory is open');
-      if (F.role === 'viewer') throw new Error('You have view-only access');
+      if (F.role === 'viewer' && !ops.every(o => o.col === 'sys_usage')) throw new Error('You have view-only access');
       if (!(F.S && F.S._secSkip)) for (const g of (F.hooks.guard || [])) await g(ops);   /* security & wrong-entry guards — may ask, may refuse */
       (F.hooks.beforeCommit || []).forEach(h => { try { h(ops); } catch (e) { console.error(e); } });
       const now = new Date().toISOString();

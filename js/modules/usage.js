@@ -40,15 +40,15 @@
 
   /* upload this computer's line every 20 minutes (one small write) */
   const upload = async () => {
-    if (!dirty || F.mode !== 'cloud' || !F.fid || !(F.canEdit && F.canEdit())) return; dirty = false;
+    if (!dirty || F.mode !== 'cloud' || !F.fid || !F.role || F.role === 'none') return;   /* every role reports, view-only included */ dirty = false;
     const k = ptDay(), d = today();
     try { await F.db.commit([{ col: 'sys_usage', rec: { id: dev() + '_' + k, dev: dev(), name: devName(), day: k, r: d.r, w: d.w + 1, o: d.o, top: Object.entries(d.cols).sort((a, b) => (b[1][0] + b[1][1]) - (a[1][0] + a[1][1])).slice(0, 6) } }]); } catch (e) { dirty = true; }
   };
-  setInterval(upload, 20 * 60000); addEventListener('beforeunload', () => { save(); });
+  setInterval(upload, 10 * 60000); addEventListener('beforeunload', () => { save(); });
 
   /* long-hidden window: restart the live sync from what this computer already has */
   let hiddenAt = 0;
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); upload(); return; } if (F.mode === 'cloud' && F.fid && hiddenAt && Date.now() - hiddenAt > 20 * 60000) F.db.resync(false); hiddenAt = 0; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hiddenAt = Date.now(); upload(); return; } if (F.mode === 'cloud' && F.fid && hiddenAt && Date.now() - hiddenAt > 30 * 60000) F.db.resync(false);   /* within 30 min Firebase resumes the live sync cheaply by itself */ hiddenAt = 0; });
 
   /* ---------------- screen ---------------- */
   const gauge = (v, lim, l) => { const p = Math.min(100, v / lim * 100), col = p > 90 ? 'var(--er)' : p > 70 ? 'var(--wa)' : 'var(--ok)'; return `<div class="card" style="flex:1;min-width:230px"><div class="muted sm">${l}</div><div style="font-size:24px;font-weight:700">${v.toLocaleString()} <small class="muted" style="font-size:13px">of ${lim.toLocaleString()} free</small></div><div style="height:10px;background:var(--s2);border-radius:6px;overflow:hidden;margin:8px 0"><div style="width:${p}%;height:10px;background:${col}"></div></div><div class="sm ${p > 70 ? 'bad' : 'good'}">${p.toFixed(1)}% used today</div></div>`; };
@@ -69,12 +69,14 @@
         + `<div style="display:grid;grid-template-columns:1.4fr 1fr;gap:12px;margin-top:12px"><div class="card"><h3>Last 14 days</h3>${chart}</div>
           <div class="card"><h3>What one action costs now</h3><table class="sm"><tr><td>Open the company on <b>this</b> computer</td><td class="r"><b>≈ ${cols}</b> reads + records changed elsewhere</td></tr><tr><td>Open on a <b>new</b> computer (first time)</td><td class="r"><b>${sz.n.toLocaleString()}</b> reads (whole database, once)</td></tr><tr><td>Save an invoice / voucher</td><td class="r">≈ 4–10 writes; each other open computer reads them</td></tr><tr><td>Window left open all day</td><td class="r">only changes made elsewhere</td></tr></table><p class="sm muted">Before this version every open downloaded the whole database again; now only what changed since this computer's last visit.</p></div></div>`
         + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px"><div class="card"><h3>Computers today</h3>${F.table([['Computer', u => esc(u.name || u.dev) + (u.me ? '' : '')], ['Opens', u => u.o || 0, 'r'], ['Reads', u => (u.r || 0).toLocaleString(), 'r', r => F.sum(r, u => u.r || 0).toLocaleString()], ['Writes', u => (u.w || 0).toLocaleString(), 'r', r => F.sum(r, u => u.w || 0).toLocaleString()], ['Last report', u => u.me ? 'now' : (u.updatedAt || '').slice(11, 16)]], d.devs, { empty: 'Nothing used today yet.' })}<p class="muted sm">Other computers report every 20 minutes and when their window is hidden.</p></div>
-          <div class="card"><h3>This computer today — by data</h3>${topCols.length ? F.table([['Data', ([c]) => esc(F.COLS[c] || c)], ['Reads', ([, v]) => v[0].toLocaleString(), 'r'], ['Writes', ([, v]) => v[1].toLocaleString(), 'r']], topCols) : F.empty('Nothing yet today.')}</div></div>`
+          <div class="card"><h3>This computer today — by data</h3>${topCols.length ? F.table([['Data', ([c]) => esc(c === '_rules' ? 'Security rule checks (access record)' : (F.COLS[c] || c))], ['Reads', ([, v]) => v[0].toLocaleString(), 'r'], ['Writes', ([, v]) => v[1].toLocaleString(), 'r']], topCols) : F.empty('Nothing yet today.')}</div></div>`
         + `<div class="card" style="margin-top:12px"><h3>Planner — will it fit in the free quota?</h3><div class="row3">${F.fld('Computers / phones using cloud', `<input type="number" min="1" value="${s.pcs}" data-on="cuPlan" data-k="pcs">`)}${F.fld('Opens per computer per day', `<input type="number" min="1" value="${s.opens}" data-on="cuPlan" data-k="opens">`)}${F.fld('Entries per day (invoices, vouchers, production…)', `<input type="number" min="0" value="${s.entries}" data-on="cuPlan" data-k="entries">`)}</div>
           <p>≈ <b>${reads.toLocaleString()}</b> reads/day (${(reads / LIM.r * 100).toFixed(1)}% of free) · ≈ <b>${writes.toLocaleString()}</b> writes/day (${(writes / LIM.w * 100).toFixed(1)}%) — ${reads < LIM.r * .7 && writes < LIM.w * .7 ? '<span class="good">✓ comfortably free</span>' : '<span class="bad">close to the limit — fewer computers on cloud, or the Blaze plan (pay only above the free amounts)</span>'}</p></div>`
         + `<div class="card" style="margin-top:12px"><h3>Firebase console shows more than this screen? Look here</h3><ul class="sm">
-            <li><b>The old system (cordo-plus) uses the OLD project factory-manager-1b5fa</b> — its reads no longer count here. This system uses <b>${F.esc((window.firebase && firebase.apps[0] && firebase.apps[0].options.projectId) || 'cordo-factory')}</b>. Make sure you are looking at the right project in the Firebase console.</li>
+            <li><b>The old system (cordo-plus) uses the OLD project factory-manager-1b5fa</b> — its reads no longer count here. This system uses <b>${F.esc((window.firebase && firebase.apps && firebase.apps[0] && firebase.apps[0].options.projectId) || 'cordo-factory')}</b>. Make sure you are looking at the right project in the Firebase console.</li>
             <li><b>Browsing data in the Firebase console</b> (Firestore → Data) counts reads too.</li>
+            <li><b>Every computer and phone must be on the latest version</b> — older versions did not count the first server answer after opening, nor the security-rule checks, so they showed far fewer reads than Firebase. Reload each device once.</li>
+            <li>This screen is an <b>estimate</b> built from what every device reports (every 10 minutes). The Firebase console is the exact figure; the two should now be close.</li>
             <li><b>The Firebase console chart is in US-Pacific time</b>: "8 AM" there is 21:30 Sri Lanka time the day before.</li>
             <li>Other apps using the same Firebase project.</li>
             <li>Old copies of this system (before v3.5) on other computers download everything on each open — update every computer (reload once).</li></ul></div>`;

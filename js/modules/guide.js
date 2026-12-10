@@ -74,6 +74,15 @@ On every line you see the cost, set the **profit % on cost** (or type the price 
 **🛡 Protection (cloud)** — browser shortcuts for developer tools, page source, saving or printing the page, and the right-click menu are blocked with a security warning; opening the developer tools hides the system until they are closed. Every attempt is written to the Audit Trail (user, computer, time). The owner can allow developer tools on one computer for 60 minutes from the Launch checklist. The desktop app has no developer tools. The data itself is protected by sign-in, roles and the server's security rules.
 **🚀 Launch checklist** (Company & System): cloud, company details, logo, openings, books check, unique codes, backup in the last 7 days, protection, error log, browser and internet — each with a Fix button. Unexpected errors are caught and listed there.
 
+## 📅 Daily report (Home → Daily report)
+Everything entered on a day, grouped with totals: sales invoices, money received (and how — cash, bank, cheque), sales returns, purchases, payments to suppliers, expenses & vouchers, staff advances & loans, salaries & wages, piece work earned, cheques, stock & production, cash counts. At the bottom: every cash and bank account from opening to closing (opening + in − out = closing). ◀ ▶ to move day by day; 🖨 Print, ⬇ CSV and 💬 WhatsApp. For a week or month: Report Center → "Daily transactions".
+
+## 🗑 Cancelled documents
+Lists hide cancelled documents — "show" brings them back. The owner can delete them for good in Company & System → **Clean up cancelled** (also linked from each list). A document goes only with the cancelled ledger and stock lines it left behind, and only after the system checks they cancel out exactly on each date — so no balance, report or stock figure changes. Anything not safe to delete is kept and the reason shown. A restore point is made first; numbers are never reused; the Audit Trail keeps a record.
+
+## ☁ Firebase reads
+Cloud Usage now counts what Firebase really bills: the whole answer of every query when a device opens (at least 1 read each), the security-rule check on every query and save, and every device reports — view-only too. Reload every device once so all of them count the same way.
+
 ## 🛡 Security Center (Company & System)
 Every save is checked in the data layer, so no screen can skip these:
 - **Dates** — nothing before the opening date; not more than 3 days ahead; older than 7 days needs a reason (kept on the entry and in the Audit Trail). Change the days in Security Center → Settings.

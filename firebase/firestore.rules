@@ -44,6 +44,7 @@ service cloud.firestore {
     function canWriteCol(fid, col) {
       let r = roleIn(fid);
       return r in ['owner', 'accountant']
+        || (col == 'sys_usage' && r == 'viewer')   // every device reports its Firebase usage line
         || (r in ['sales', 'store', 'production', 'payroll'] && (commonCol(col)
           || (r == 'sales'      && col.matches('^(sal_[a-z_]+|mst_parties|bnk_cheques|prd_jobs)$'))
           || (r == 'store'      && col.matches('^(inv_[a-z_]+|pur_orders|pur_grns|pur_returns|prd_issues|prd_misc|prd_jobs|mst_items|mst_variants)$'))
