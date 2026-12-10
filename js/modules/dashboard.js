@@ -61,7 +61,7 @@
       const c = F.checks(), bad = c.filter(x => !x.ok && !x.warn), w = c.filter(x => !x.ok && x.warn);
       return F.head('Books check', '<button class="btn" data-act="go" data-id="health">Run again</button>', 'Plain rules that prove the books: ledger = stock records = sub-ledgers = registers.')
         + `<div class="kpis">${F.kpi('Passed', c.filter(x => x.ok).length, 'of ' + c.length, 'ok')}${F.kpi('Errors', bad.length, '', bad.length ? 'err' : 'ok')}${F.kpi('Warnings', w.length, '', w.length ? 'warn' : 'ok')}</div>`
-        + `<div class="card"><ul class="chk">${c.map(x => `<li>${x.ok ? '✅' : x.warn ? '⚠️' : '❌'}<div style="flex:1"><b>${x.t}</b><br><small class="muted">${F.esc(x.d)}</small></div>${x.go ? `<a class="btn sm" href="#/${x.go}">Open</a>` : ''}</li>`).join('')}</ul></div>`;
+        + `<div class="card"><ul class="chk">${c.map(x => `<li>${x.ok ? '✅' : x.warn ? '⚠️' : '❌'}<div style="flex:1"><b>${x.t}</b><br><small class="muted">${F.esc(x.d)}</small></div>${x.fix ? `<button class="btn sm p" data-act="${x.fix}">🔧 Fix it</button> ` : ''}${x.go ? `<a class="btn sm" href="#/${x.go}">Open</a>` : ''}</li>`).join('')}</ul></div>`;
     }
   });
   F.act.go = id => F.go(id);

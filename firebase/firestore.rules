@@ -1,12 +1,21 @@
 rules_version = '2';
 // ============================================================================
-//  Lanka Factory ERP — Firestore security rules — project: cordo-factory
+//  CORDO — Firestore security rules — project: cordo-factory   (v3.12.0)
 //  Paste into Firebase console → Firestore Database → Rules → Publish.
-//  Layout (see FIRESTORE-STRUCTURE.md):
+//  Layout:
 //    users/{email}                         who may sign in, role, which companies
 //    factories/{fid}                       company profile
 //    factories/{fid}/{collection}/{id}     books of that company (sys_, mst_, acc_, inv_,
 //                                          sal_, pur_, prd_, pay_, bnk_ collections)
+//  Roles per company (users/{email}.access[fid]):
+//    accountant  everything in the books
+//    sales       sales, customers, customer cheques            (no payroll)
+//    store       purchases in, stock, issues to jobs           (no payroll)
+//    production  jobs, daily production, attendance            (no payroll other than attendance)
+//    payroll     employees, attendance, payroll, advances
+//    viewer      read only
+//  Owner: everything. The append-only logs (audit trail, sign-ins) can never be
+//  changed or deleted — not even by the owner from the app.
 //  Everything else is closed.
 // ============================================================================
 service cloud.firestore {
@@ -21,16 +30,40 @@ service cloud.firestore {
     function active()         { return hasProf() && prof().active == true; }
     function isOwner()        { return isDefaultOwner() || (active() && prof().role == 'owner'); }
     function roleIn(fid)      { return isOwner() ? 'owner' : (active() ? prof().get('access', {}).get(fid, 'none') : 'none'); }
-    function canRead(fid)     { return roleIn(fid) in ['owner', 'accountant', 'viewer']; }
-    function canWrite(fid)    { return roleIn(fid) in ['owner', 'accountant']; }
     function bookCol(col)     { return col.matches('^(sys|mst|acc|inv|sal|pur|prd|pay|bnk)_[a-z_]+$'); }
+    function appendOnly(col)  { return col in ['sys_audit', 'sys_signins']; }
+
+    // ---------------- what each role may read / change ----------------
+    function staffRoles()     { return ['owner', 'accountant', 'sales', 'store', 'production', 'payroll']; }
+    function canRead(fid)     { return roleIn(fid) in staffRoles().concat(['viewer']); }
+    function canReadCol(fid, col) {
+      return canRead(fid) && !(col.matches('^pay_.*') && (roleIn(fid) in ['sales', 'store']
+                                 || (roleIn(fid) == 'production' && !(col in ['pay_attendance', 'pay_calendar']))));
+    }
+    function commonCol(col)   { return col.matches('^(acc_journal|inv_moves|sys_(counters|audit|notify|usage|pictures|approvals|signins))$'); }
+    function canWriteCol(fid, col) {
+      let r = roleIn(fid);
+      return r in ['owner', 'accountant']
+        || (r in ['sales', 'store', 'production', 'payroll'] && (commonCol(col)
+          || (r == 'sales'      && col.matches('^(sal_[a-z_]+|mst_parties|bnk_cheques|prd_jobs)$'))
+          || (r == 'store'      && col.matches('^(inv_[a-z_]+|pur_orders|pur_grns|pur_returns|prd_issues|prd_misc|prd_jobs|mst_items|mst_variants)$'))
+          || (r == 'production' && col.matches('^(prd_[a-z_]+|pay_attendance|mst_operations)$'))
+          || (r == 'payroll'    && col.matches('^(pay_[a-z_]+|mst_employees|bnk_cheques|bnk_vouchers|prd_logs)$'))));
+    }
+    // "entered by" must be the person really signed in (owner exempt: restores / imports)
+    function stampOk(fid) {
+      let d = request.resource.data;
+      return roleIn(fid) == 'owner' || d.get('_del', false) == true
+        || (d.get('updatedBy', '') == mail()
+            && (resource == null || !('createdBy' in resource.data) || d.get('createdBy', '') == resource.data.createdBy));
+    }
 
     // ---------------- users ----------------
     match /users/{email} {
       allow read:   if signedIn() && (mail() == email || isOwner());
       allow create, delete: if isDefaultOwner() || (isOwner() && email != 'asifabooasif@gmail.com');
       allow update: if isOwner()
-                    || (signedIn() && mail() == email && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'name']));
+                    || (signedIn() && mail() == email && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'name', 'pinHash']));
     }
 
     // ---------------- companies and their books ----------------
@@ -39,9 +72,11 @@ service cloud.firestore {
       allow list: if isOwner();
       allow create, update, delete: if isOwner();
       match /{col}/{id} {
-        allow read:  if bookCol(col) && canRead(fid);
-        allow write: if bookCol(col) && canWrite(fid) && request.resource.data.size() < 2000;
-        allow delete: if bookCol(col) && canWrite(fid);
+        allow read:   if bookCol(col) && canReadCol(fid, col);
+        // append-only logs: may be added, never changed or removed
+        allow create: if bookCol(col) && canWriteCol(fid, col) && stampOk(fid) && request.resource.data.size() < 2000;
+        allow update: if bookCol(col) && !appendOnly(col) && canWriteCol(fid, col) && stampOk(fid) && request.resource.data.size() < 2000;
+        allow delete: if bookCol(col) && !appendOnly(col) && canWriteCol(fid, col);
       }
     }
   }
