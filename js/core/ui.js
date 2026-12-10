@@ -169,7 +169,7 @@
   F.skuItems = f => { const m = F.stockMap(); return F.skus(f).map(s => ({ v: s.item + '|' + s.variant, l: s.label, g: s.grp, k: s.barcode + ' ' + s.code, s: F.qf((m[F.key(s.item, s.variant)] || { qty: 0 }).qty) + ' ' + s.unit })); };
   F.partyItems = type => F.rows('mst_parties').filter(p => p.active !== false && (!type || p.type === type || p.type === 'both')).sort((a, b) => a.name.localeCompare(b.name)).map(p => ({ v: p.id, l: p.name, g: p.type === 'customer' ? 'Customers' : p.type === 'supplier' ? 'Suppliers' : 'Customer & supplier', k: (p.code || '') + ' ' + (p.phone || '') }));
   F.empItems = () => F.rows('mst_employees').filter(p => p.active !== false).sort((a, b) => a.name.localeCompare(b.name)).map(p => ({ v: p.id, l: p.name, g: p.dept || '', k: (p.code || '') + ' ' + (p.nic || '') }));
-  F.jobItems = all => F.rows('prd_jobs').filter(j => all || j.status === 'open').sort((a, b) => b.no.localeCompare(a.no)).map(j => ({ v: j.id, l: j.no + (j.title ? ' — ' + j.title : ''), g: j.status === 'open' ? 'Open jobs' : 'Closed jobs', s: (j.pairs || 0) + ' pairs' }));
+  F.jobItems = all => F.rows('prd_jobs').filter(j => all || j.status === 'open').sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))).map(j => ({ v: j.id, l: j.no + (j.title ? ' — ' + j.title : ''), g: j.status === 'open' ? 'Open jobs' : 'Closed jobs', s: (j.pairs || 0) + ' pairs' }));
   F.accItems = f => F.accts(f).map(a => ({ v: a.code, l: a.code + ' · ' + a.name, g: a.grp }));
 
   /* ---------------- editable line grid ----------------

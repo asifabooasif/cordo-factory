@@ -41,7 +41,7 @@
     title: 'Journal Entries', render() {
       const s = F.st('journal', { t: '' }); if (F.qs('je')) { const id = F.qs('je'); history.replaceState(null, '', '#/journal'); setTimeout(() => F.act.jeView(id)); }
       const per = F.period('journal'); const types = [...new Set(F.rows('acc_journal').map(j => j.src && j.src.t))].filter(Boolean).sort();
-      const list = F.rows('acc_journal').filter(j => j.date >= s.from && j.date <= s.to && (!s.t || (j.src && j.src.t) === s.t)).sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no));
+      const list = F.rows('acc_journal').filter(j => j.date >= s.from && j.date <= s.to && (!s.t || (j.src && j.src.t) === s.t)).sort((a, b) => b.date.localeCompare(a.date) || String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Journal entries', `<button class="btn p" data-act="mjNew">+ Manual journal</button>`, 'Every posting in the system. Entries are never edited or deleted: a cancellation posts the exact opposite entry.')
         + per + `<div class="pbar"><select data-on="jT" style="width:auto"><option value="">All types</option>${types.map(t => `<option value="${t}" ${t === s.t ? 'selected' : ''}>${SRC[t] || t}</option>`).join('')}</select></div>`
         + F.table([['Entry', j => `<a href="#" data-act="jeView" data-id="${j.id}"><b>${j.no}</b></a>`], ['Date', j => F.fd(j.date)], ['Type', j => SRC[j.src && j.src.t] || ''], ['Ref', j => F.esc((j.src && j.src.no) || '')], ['Narration', j => F.esc(j.narr) + (j.void ? ' ' + F.badge('cancelled by ' + j.voidBy, 'r') : '')], ['Amount', j => F.m(j.total), 'r']], list, { empty: 'No entries in this period.' });

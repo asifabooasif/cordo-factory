@@ -27,7 +27,7 @@
 
   /* ---------------- JOB ANALYSIS ---------------- */
   F.addReport('jobana', CAT, 'Job analysis (one job, complete)', (from, to) => {
-    const jobs = F.rows('prd_jobs').filter(j => j.status !== 'cancelled').sort((a, b) => b.no.localeCompare(a.no)), cur = S().job && F.job(S().job) ? S().job : (jobs[0] || {}).id;
+    const jobs = F.rows('prd_jobs').filter(j => j.status !== 'cancelled').sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))), cur = S().job && F.job(S().job) ? S().job : (jobs[0] || {}).id;
     let h = `<div class="pbar"><b>Job</b> ${sel('job', jobs.map(j => [j.id, j.no + ' — ' + (j.title || '') + (j.party ? ' · ' + F.pname(j.party) : '') + ' (' + j.status + ')']), cur, 'Choose a job')}<span class="muted sm">The whole life of the job (the period above is not used here).</span></div>`;
     const j = cur && F.job(cur); if (!j) return h + '<p class="muted">No jobs yet.</p>';
     const W = F.jobArtWip(j.id), fl = F.jobFlow ? F.jobFlow(j.id) : [], mf = F.jobMatFlow ? F.jobMatFlow(j.id) : [], wip = F.wipBal(j.id), L = F.ledger({ a: '1310', j: j.id });

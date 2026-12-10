@@ -29,7 +29,7 @@
   /* ======================= PURCHASE ORDERS ======================= */
   F.route('porders', {
     title: 'Purchase Orders', render() {
-      const list = F.rows('pur_orders').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('pur_orders').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Purchase orders', `<button class="btn p" data-act="poNew">+ New PO</button>`, 'A PO does not post to the books. Receive goods against it with a GRN.')
         + F.table([['No', p => `<b>${p.no}</b>`], ['Date', p => F.fd(p.date)], ['Supplier', p => F.esc(F.pname(p.party))], ['Expected', p => F.fd(p.exp)], ['Total', p => F.m(p.total), 'r'], ['Received', p => { const r = poRecv(p); return F.pct(F.sum(p.lines, l => Math.min(l.qty, r[F.key(l.item, l.variant)] || 0)), F.sum(p.lines, l => l.qty)); }, 'r'], ['Status', p => F.stBadge(p.status)],
         ['', p => `<button class="btn sm" data-act="docFile" data-id="pur_orders|${p.id}">View</button> <button class="btn sm" data-act="poPrint" data-id="${p.id}">Print</button>${['open', 'partial'].includes(p.status) ? ` <button class="btn sm edit" data-act="grnNew" data-id="${p.id}">Receive</button> <button class="btn sm d edit" data-act="poClose" data-id="${p.id}">Close</button>` : ''}`]], list, { empty: 'No purchase orders.' });
@@ -49,7 +49,7 @@
   /* ======================= GRN ======================= */
   F.route('grns', {
     title: 'Goods Received', render() {
-      const list = F.rows('pur_grns').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('pur_grns').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Goods received notes', `<button class="btn p" data-act="grnNew">+ New GRN</button>`, 'Stock comes in at the PO / typed rate: Dr 1300 / Cr 2050 Goods received not billed. When the supplier bill arrives, make the bill "From GRN".')
         + F.table([['No', g => `<b>${g.no}</b>`], ['Date', g => F.fd(g.date)], ['Supplier', g => F.esc(F.pname(g.party))], ['PO', g => F.esc(g.poNo || '')], ['Value', g => F.m(g.value), 'r'], ['Status', g => F.stBadge(g.status)], ['', g => `<button class="btn sm" data-act="docFile" data-id="pur_grns|${g.id}">View</button> ` + (g.status === 'open' ? `<button class="btn sm edit" data-act="billFromGrn" data-id="${g.id}">Bill</button> <button class="btn sm d edit" data-act="grnCancel" data-id="${g.id}">Cancel</button>` : '')]], list, { empty: 'No GRNs.' });
     }
@@ -85,7 +85,7 @@
   /* ======================= SUPPLIER BILLS ======================= */
   F.route('bills', {
     title: 'Supplier Bills', render() {
-      const list = F.rows('pur_bills').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no)), live = F.live('pur_bills');
+      const list = F.rows('pur_bills').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))), live = F.live('pur_bills');
       return F.head('Supplier bills', `<button class="btn" data-act="billGrnPick">From GRN</button><button class="btn p" data-act="billNew">+ Direct bill</button>`, 'A direct bill can mix stock lines (materials, misc items) and expense lines (electricity, transport, repairs…). Expense lines can be allocated to jobs.')
         + `<div class="kpis">${F.kpi('Payable', F.rs(F.sum(live, b => Math.max(0, b.total - F.docPaid('bill', b.id)))))}${F.kpi('GRNs not billed', F.rs(F.bal('2050')), F.rows('pur_grns').filter(g => g.status === 'open').length + ' GRNs')}${F.kpi('Bills this month', F.rs(F.sum(live.filter(b => b.date >= F.monthStart()), b => b.total)))}</div>`
         + F.table([['No', b => `<b>${b.no}</b>`], ['Supplier inv', b => F.esc(b.ref || '')], ['Date', b => F.fd(b.date)], ['Supplier', b => F.esc(F.pname(b.party))], ['Due', b => F.fd(b.due)], ['Total', b => F.m(b.total), 'r'], ['Balance', b => b.status === 'cancelled' ? '' : F.m(b.total - F.docPaid('bill', b.id)), 'r'], ['Status', b => F.stBadge(bstat(b))],
@@ -158,7 +158,7 @@
   /* ======================= PAYMENTS ======================= */
   F.route('payments', {
     title: 'Supplier Payments', render() {
-      const list = F.rows('pur_payments').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('pur_payments').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Supplier payments', `<button class="btn p" data-act="payNew">+ Pay supplier</button>`, 'A cheque payment reduces the supplier at once and sits in 2150 Cheques issued until the bank clears it (Cheques screen).')
         + F.table([['No', r => `<b>${r.no}</b>`], ['Date', r => F.fd(r.date)], ['Supplier', r => F.esc(F.pname(r.party))], ['Method', r => F.tenderText(r, true)], ['Amount', r => F.m(r.amount), 'r'], ['Against', r => (r.alloc || []).map(a => a.no).join(', ') + (r.advance ? ' · advance ' + F.m(r.advance) : '')], ['Status', r => F.stBadge(r.status)], ['', r => `<button class="btn sm" data-act="docFile" data-id="pur_payments|${r.id}">View</button> <button class="btn sm" data-act="payPrint" data-id="${r.id}">Voucher</button>${r.status === 'posted' ? ` <button class="btn sm d edit" data-act="payCancel" data-id="${r.id}">Cancel</button>` : ''}`]], list, { empty: 'No payments.' });
     }
@@ -197,7 +197,7 @@
   /* ======================= PURCHASE RETURNS ======================= */
   F.route('preturns', {
     title: 'Purchase Returns', render() {
-      const list = F.rows('pur_returns').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('pur_returns').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Purchase returns (debit notes)', `<button class="btn p" data-act="prNew">+ New return</button>`, 'Goods leave stock at average cost; the supplier is debited at the bill rate; any difference goes to 5310 Purchase price variance.')
         + F.table([['No', r => `<b>${r.no}</b>`], ['Date', r => F.fd(r.date)], ['Supplier', r => F.esc(F.pname(r.party))], ['Bill', r => F.esc((r.alloc[0] || {}).no || '')], ['Amount', r => F.m(r.total), 'r'], ['Status', r => F.stBadge(r.status)], ['', r => `<button class="btn sm" data-act="docFile" data-id="pur_returns|${r.id}">View</button>` + (r.status === 'posted' ? ` <button class="btn sm d edit" data-act="prCancel" data-id="${r.id}">Cancel</button>` : '')]], list, { empty: 'No returns.' });
     }

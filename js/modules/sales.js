@@ -48,7 +48,7 @@
   /* ======================= QUOTATIONS ======================= */
   F.route('quotes', {
     title: 'Quotations', render() {
-      const list = F.rows('sal_quotes').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('sal_quotes').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Quotations', `<button class="btn p" data-act="qtNew">+ New quotation</button>`, 'Price an enquiry with live cost and profit %. Convert an accepted quote to a production job or an invoice.')
         + F.table([['No', q => `<b>${q.no}</b>`], ['Date', q => F.fd(q.date)], ['Customer', q => F.esc(F.pname(q.party))], ['Valid until', q => F.fd(q.valid)], ['Total', q => F.m(q.total), 'r'], ['Status', q => F.stBadge(q.status)],
         ['', q => `<button class="btn sm" data-act="docFile" data-id="sal_quotes|${q.id}">View</button> <button class="btn sm" data-act="qtPrint" data-id="${q.id}">Print</button> ${q.status !== 'converted' && q.status !== 'cancelled' ? `<button class="btn sm edit" data-act="qtEdit" data-id="${q.id}">Edit</button> <select class="sm edit" data-on="qtStatus" data-id="${q.id}" style="width:auto"><option value="">Status…</option><option value="sent">Sent</option><option value="accepted">Accepted</option><option value="rejected">Rejected</option></select> <button class="btn sm edit" data-act="qtToJob" data-id="${q.id}">→ Job</button> <button class="btn sm edit" data-act="qtToDn" data-id="${q.id}">→ Delivery</button> <button class="btn sm edit" data-act="qtToInv" data-id="${q.id}">→ Invoice</button>` : ''}`]], list, { empty: 'No quotations yet.' });
@@ -82,7 +82,7 @@
   /* ======================= DELIVERY NOTES ======================= */
   F.route('deliveries', {
     title: 'Delivery Notes', render() {
-      const list = F.rows('sal_deliveries').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('sal_deliveries').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Delivery notes', `<button class="btn p" data-act="dnNew">+ New delivery</button>`, 'Goods leave stock at average cost (Dr 5400 Cost of sales / Cr 1320). Invoice later from Sales Invoices → "From delivery notes".')
         + F.table([['No', d => `<b>${d.no}</b>`], ['Date', d => F.fd(d.date)], ['Customer', d => F.esc(F.pname(d.party))], ['Packs', d => F.qf(F.sum(d.lines, l => l.qty)), 'r'], ['Vehicle / ref', d => F.esc(d.ref || '')], ['Status', d => F.stBadge(d.status)],
         ['', d => `<button class="btn sm" data-act="docFile" data-id="sal_deliveries|${d.id}">View</button> <button class="btn sm" data-act="dnPrint" data-id="${d.id}">Print</button>${d.status === 'open' ? ` <button class="btn sm edit" data-act="invFromDn" data-id="${d.id}">Invoice</button> <button class="btn sm d edit" data-act="dnCancel" data-id="${d.id}">Cancel</button>` : ''}`]], list, { empty: 'No delivery notes yet.' });
@@ -109,7 +109,7 @@
   F.route('invoices', {
     title: 'Sales Invoices', render() {
       const s = F.st('invoices', { f: '' });
-      const list = F.rows('sal_invoices').sort((a, b) => b.no.localeCompare(a.no)).filter(i => s.f ? st(i) === s.f : F.cxF(i));
+      const list = F.rows('sal_invoices').sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))).filter(i => s.f ? st(i) === s.f : F.cxF(i));
       const live = F.live('sal_invoices'), out = F.sum(live, i => Math.max(0, i.total - F.docPaid('inv', i.id)));
       const od = live.filter(i => i.due < today() && st(i) !== 'paid');
       return F.head('Sales invoices', `<button class="btn" data-act="invFromDnPick">From delivery notes</button><button class="btn p" data-act="invNew">+ New invoice</button>`)
@@ -163,7 +163,7 @@
   /* ======================= RECEIPTS ======================= */
   F.route('receipts', {
     title: 'Customer Receipts', render() {
-      const list = F.rows('sal_receipts').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('sal_receipts').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Customer receipts', `<button class="btn p" data-act="rcNew">+ New receipt</button>`, 'Cash / bank transfer posts to the account chosen. A cheque goes to 1110 Cheques in hand until it is deposited and cleared on the Cheques screen.')
         + F.table([['No', r => `<b>${r.no}</b>`], ['Date', r => F.fd(r.date)], ['Customer', r => F.esc(F.pname(r.party))], ['Method', r => F.tenderText(r, true)], ['Amount', r => F.m(r.amount), 'r'], ['Against', r => (r.alloc || []).map(a => a.no).join(', ') + (r.advance ? ' · advance ' + F.m(r.advance) : '')], ['Status', r => F.stBadge(r.status)],
         ['', r => `<button class="btn sm" data-act="docFile" data-id="sal_receipts|${r.id}">View</button> <button class="btn sm" data-act="rcPrint" data-id="${r.id}">Print</button>${r.status === 'posted' ? ` <button class="btn sm d edit" data-act="rcCancel" data-id="${r.id}">Cancel</button>` : ''}`]], list, { empty: 'No receipts yet.' });
@@ -206,7 +206,7 @@
   /* ======================= SALES RETURNS ======================= */
   F.route('sreturns', {
     title: 'Sales Returns', render() {
-      const list = F.rows('sal_returns').filter(F.cxF).sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('sal_returns').filter(F.cxF).sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Sales returns (credit notes)', `<button class="btn p" data-act="srNew">+ New return</button>`, 'Dr 4020 Sales returns (+ VAT) / Cr customer. Good goods go back to stock at cost (Dr 1320 / Cr 5400); damaged goods are not returned to stock (their cost stays in cost of sales).')
         + F.table([['No', r => `<b>${r.no}</b>`], ['Date', r => F.fd(r.date)], ['Customer', r => F.esc(F.pname(r.party))], ['Invoice', r => F.esc((r.alloc[0] || {}).no || '')], ['Amount', r => F.m(r.total), 'r'], ['Stock', r => r.restock ? 'back to stock' : 'written off'], ['Status', r => F.stBadge(r.status)], ['', r => `<button class="btn sm" data-act="docFile" data-id="sal_returns|${r.id}">View</button> <button class="btn sm" data-act="srPrint" data-id="${r.id}">Credit note</button>` + (r.status === 'posted' ? ` <button class="btn sm d edit" data-act="srCancel" data-id="${r.id}">Cancel</button>` : '')]], list, { empty: 'No returns.' });
     }
@@ -214,7 +214,7 @@
   F.act.srNew = () => F.modal('Sales return', `<div class="row4">${F.fld('Customer', F.combo('sr_p', F.partyItems('customer'), '', { on: 'srParty' }))}${F.fld('Date', F.inp('sr_d', today(), { type: 'date' }))}${F.fld('Against invoice', '<select id="sr_inv" data-on="srInv"><option value="">— none (credit to account) —</option></select>')}${F.fld('Goods', F.sel('sr_rs', [['1', 'Good — back to stock'], ['0', 'Damaged — write off']], '1'))}</div>`
     + '<div id="sr_link"></div>' + matToggle() + F.grid('sr', [{ k: 'sku', h: 'Article', t: 'sku', items: fgItems, w: '40%' }, { k: 'qty', h: 'Qty', t: 'num' }, { k: 'price', h: 'Price (net)', t: 'money' }, { k: 'amt', h: 'Amount', t: 'calc', f: r => F.m(Math.round((r.qty || 0) * (r.price || 0))) }], [], { foot: rs => `<div class="totbox"><div class="t"><span>Credit</span><b>${F.m(F.sum(rs, r => Math.round((r.qty || 0) * (r.price || 0))))}</b></div></div>` })
     + F.fld('Reason', F.inp('sr_why', '')), `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="srSave">Post return</button>`, 'lg');
-  F.on.srParty = () => { const pid = F.val('sr_p'); F.$('sr_inv').innerHTML = '<option value="">— none (credit to account) —</option>' + F.live('sal_invoices').filter(i => i.party === pid).sort((a, b) => b.no.localeCompare(a.no)).map(i => `<option value="${i.id}">${i.no} · ${F.fd(i.date)} · ${F.m(i.total)}</option>`).join(''); };
+  F.on.srParty = () => { const pid = F.val('sr_p'); F.$('sr_inv').innerHTML = '<option value="">— none (credit to account) —</option>' + F.live('sal_invoices').filter(i => i.party === pid).sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))).map(i => `<option value="${i.id}">${i.no} · ${F.fd(i.date)} · ${F.m(i.total)}</option>`).join(''); };
   F.on.srInv = t => { const i = F.get('sal_invoices', t.value), box = F.$('sr_link'); if (!i) { if (box) box.innerHTML = ''; return; } const rt = F.returnable('inv', i); F.G.sr.rows = rt.filter(x => x.left > 0).map(x => ({ sku: x.item + '|' + x.variant, qty: 0, price: x.price })); F.gridRedraw('sr'); if (box) box.innerHTML = F.returnBox(i.no, rt); };
   F.act.srSave = () => F.run('sr', t => {
     const party = F.val('sr_p'), date = F.val('sr_d'), invId = F.val('sr_inv'), restock = F.val('sr_rs') === '1'; if (!party) throw new Error('Choose the customer');

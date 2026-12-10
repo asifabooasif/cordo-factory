@@ -27,7 +27,7 @@
   F.route('jobs', {
     title: 'Jobs & Job Costing', render() {
       const s = F.st('jobs', { f: 'open' }); if (F.qs('j')) { const id = F.qs('j'); history.replaceState(null, '', '#/jobs'); setTimeout(() => F.act.jobView(id)); }
-      const all = F.rows('prd_jobs').sort((a, b) => b.no.localeCompare(a.no)), list = all.filter(j => !s.f || j.status === s.f);
+      const all = F.rows('prd_jobs').sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))), list = all.filter(j => !s.f || j.status === s.f);
       const open = all.filter(j => j.status === 'open');
       return F.head('Jobs & job costing', `<button class="btn p" data-act="jobNew">+ New job</button>`, 'A job = articles × colour packs to make. Materials, wages and overheads charged to the job build its Work in Progress; released packs enter finished-goods stock at job cost.')
         + `<div class="kpis">${F.kpi('Open jobs', open.length)}${F.kpi('Work in progress', F.rs(F.bal('1310')), 'ledger 1310')}${F.kpi('Pairs planned (open)', F.sum(open, j => j.pairs))}${F.kpi('Pairs released (open)', F.sum(open, j => F.jobReleased(j.id)))}</div>`
@@ -196,7 +196,7 @@
   F.route('prodlog', {
     title: 'Daily Production', render() {
       const s = F.st('prodlog'); const per = F.period('prodlog');
-      const list = F.rows('prd_logs').filter(l => l.date >= s.from && l.date <= s.to).sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no));
+      const list = F.rows('prd_logs').filter(l => l.date >= s.from && l.date <= s.to).sort((a, b) => b.date.localeCompare(a.date) || String(b.no || '').localeCompare(String(a.no || '')));
       const live = list.filter(l => l.status !== 'cancelled');
       return F.head('Daily production (piece work)', `<button class="btn p" data-act="logNew">+ Enter production</button>`, 'Worker × job × article × operation × pairs. The wage is accrued at once (Dr 5110 / Cr 2210 to the worker) and charged to the job. It is paid in the next payroll run.')
         + per + `<div class="kpis">${F.kpi('Pair-operations', F.sum(live, l => l.pairs))}${F.kpi('Piece wages', F.rs(F.sum(live, l => l.amount)))}${F.kpi('Unpaid piece wages (all)', F.rs(-F.drBal({ a: '2210' })))}</div>`
@@ -241,7 +241,7 @@
         const al = F.live('prd_alloc').filter(a => a.date >= s.from && a.date <= s.to).sort((a, b) => b.date.localeCompare(a.date));
         h += F.table([['Date', a => F.fd(a.date)], ['Source', a => F.esc(a.srcNo)], ['Details', a => F.esc((a.srcNarr || '').slice(0, 70))], ['Job', a => F.esc(F.jno(a.job))], ['Head', a => a.head], ['Type', a => a.cat], ['Amount', a => F.m(a.amount), 'r', rs => F.m(F.sum(rs, a => a.amount))], ['', a => (F.job(a.job) || {}).status === 'open' && !String(a.srcNo).startsWith('PL') ? `<button class="btn sm edit" data-act="allocOne" data-id="${a.srcJe}">Change</button>` : '']], al, { empty: 'No allocations in this period.' });
       } else {
-        const js = F.rows('prd_jobs').filter(j => j.status !== 'cancelled').sort((a, b) => b.no.localeCompare(a.no));
+        const js = F.rows('prd_jobs').filter(j => j.status !== 'cancelled').sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
         h += F.table([['Job', j => `<a href="#" data-act="jobView" data-id="${j.id}">${j.no}</a> ${F.esc(j.title || '')}`], ['Status', j => F.stBadge(j.status)], ['Materials', j => F.m(F.jobCost(j.id).Material), 'r'], ['Labour', j => F.m(F.jobCost(j.id).Labour), 'r'], ['Overheads', j => F.m(F.jobCost(j.id).Overhead), 'r'], ['Total', j => F.m(F.jobCost(j.id).charged), 'r'], ['Pairs', j => j.pairs, 'r'], ['Per pair (plan)', j => j.pairs ? F.m(Math.round(F.jobCost(j.id).charged / j.pairs)) : '', 'r']], js, { empty: 'No jobs.' });
       }
       return h;

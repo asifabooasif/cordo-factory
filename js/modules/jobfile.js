@@ -104,7 +104,7 @@
   const R = F.routes.jobs, r0 = R.render;
   R.render = () => {
     const s = F.st('jobs', { f: 'open', v: 'cards' }); if (F.qs('j')) { const id = F.qs('j'); history.replaceState(null, '', '#/jobs'); setTimeout(() => F.act.jobView(id)); }
-    const all = F.rows('prd_jobs').sort((a, b) => b.no.localeCompare(a.no)), list = all.filter(j => !s.f || j.status === s.f), open = all.filter(j => j.status === 'open');
+    const all = F.rows('prd_jobs').sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))), list = all.filter(j => !s.f || j.status === s.f), open = all.filter(j => j.status === 'open');
     const late = open.filter(j => j.due && j.due < today());
     let h = F.head('Jobs & job costing', `<button class="btn p edit" data-act="jobNew">+ New job</button>`, 'Every job with its days, progress, cost and cost per pair. Click a job for its complete file.')
       + `<div class="kpis">${F.kpi('Open jobs', open.length, late.length ? late.length + ' late' : 'none late', late.length ? 'warn' : 'ok')}${F.kpi('Work in progress', F.rs(F.bal('1310')), 'ledger 1310')}${F.kpi('Pairs planned (open)', F.sum(open, j => j.pairs))}${F.kpi('Pairs released (open)', F.sum(open, j => F.jobReleased(j.id)))}${F.kpi('Average days (completed)', (() => { const d = all.filter(j => j.status === 'completed'); return d.length ? F.qf(F.sum(d, j => F.jobDays(j)) / d.length) : '—'; })())}</div>

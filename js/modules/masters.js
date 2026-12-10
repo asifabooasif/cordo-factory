@@ -210,12 +210,12 @@
   F.act.empF = f => { F.st('employees').f = f; F.render(); };
   F.act.empNew = () => F.act.empEdit();
   F.act.empEdit = id => {
-    const p = id ? F.emp(id) : { payType: 'daily', dept: 'Production', target: 'direct', epf: true, active: true, join: F.today() };
+    const p = id ? F.emp(id) : { payType: 'daily', dept: 'Production', target: 'direct', epf: true, active: true, join: '' };
     F.modal(id ? 'Edit ' + p.name : 'New employee', `<div class="row3">${F.fld('Name *', F.inp('em_name', p.name))}${F.fld('NIC', F.inp('em_nic', p.nic || ''))}${F.fld('Phone', F.inp('em_ph', p.phone || ''))}</div>
       <div class="row3">${F.fld('Pay category', F.sel('em_pt', Object.entries(F.PAYT), p.payType, { on: 'emPt' }))}${F.fld('<span id="em_rl">Rate</span> (Rs)', F.inp('em_rate', p.rate ? F.dc(p.rate) : '', { type: 'number' }))}${F.fld('Fixed monthly allowance (Rs)', F.inp('em_allow', p.allowance ? F.dc(p.allowance) : '', { type: 'number' }))}</div>
       <div class="row3">${F.fld('Department', F.sel('em_dept', F.DEPTS, p.dept))}${F.fld('Pay charged to', F.sel('em_tg', Object.entries(F.CHARGE), p.target || 'direct'))}${F.fld('Advance instalment / month (Rs)', F.inp('em_inst', p.advInstall ? F.dc(p.advInstall) : '', { type: 'number' }))}</div>
       ${id ? `<div class="row3">${F.fld('Rate change applies from', F.inp('em_eff', F.today(), { type: 'date' }))}<div class="muted sm" style="grid-column:span 2;align-self:center">If you change the rate or allowance, pay for work before this date keeps the old rate (salary history).</div></div>` : ''}
-      <div class="row3">${F.fld('Joined', F.inp('em_join', p.join || '', { type: 'date' }))}${F.fld('EPF number', F.inp('em_epfno', p.epfNo || ''))}${F.fld('Bank & account (salary transfer)', F.inp('em_bank', p.bank || ''))}</div>
+      <div class="row3">${F.fld('Joined (first working day — leave blank if not sure)', F.inp('em_join', p.join || '', { type: 'date' }))}${F.fld('Last working day (leaving)', F.inp('em_left', p.left || '', { type: 'date' }))}${F.fld('EPF number', F.inp('em_epfno', p.epfNo || ''))}${F.fld('Bank & account (salary transfer)', F.inp('em_bank', p.bank || ''))}</div>
       <label class="sm" id="em_pcw"><input type="checkbox" id="em_pc" ${p.piece ? 'checked' : ''}> 🧵 Also does piece-rate production work (paid in the weekly wage runs, separate from the salary)</label><br>
       <label class="sm"><input type="checkbox" id="em_epf" ${p.epf ? 'checked' : ''}> EPF / ETF member</label> &nbsp; <label class="sm"><input type="checkbox" id="em_act" ${p.active !== false ? 'checked' : ''}> Active</label>
       ${id && (p.rateHistory || []).length ? `<h3 style="margin-top:12px">Salary history</h3>${F.table([['Until', h => F.fd(F.addDays(h.from, -1))], ['Category', h => F.PAYSHORT[h.payType] || h.payType], ['Rate', h => F.m(h.rate), 'r'], ['Allowance', h => F.m(h.allowance || 0), 'r']], p.rateHistory, { filter: false })}` : ''}
@@ -232,7 +232,7 @@
     F.run('emp', t => {
       const p = id ? F.clone(F.emp(id)) : { code: t.no('EMP') }, allow = F.c(F.val('em_allow')), hist = p.rateHistory || [];
       if (id && (p.rate !== rate || p.payType !== pt || (p.allowance || 0) !== allow)) hist.push({ from: F.val('em_eff') || F.today(), payType: p.payType, rate: p.rate, allowance: p.allowance || 0 });
-      Object.assign(p, { name, nic, phone: F.val('em_ph'), dept: F.val('em_dept'), payType: pt, rate, allowance: allow, target: F.val('em_tg'), advInstall: F.c(F.val('em_inst')), piece: pt === 'daily' || pt === 'piece' ? true : F.chk('em_pc'), join: F.val('em_join'), epfNo: F.val('em_epfno'), bank: F.val('em_bank'), epf: F.chk('em_epf'), active: F.chk('em_act'), rateHistory: hist });
+      Object.assign(p, { name, nic, phone: F.val('em_ph'), dept: F.val('em_dept'), payType: pt, rate, allowance: allow, target: F.val('em_tg'), advInstall: F.c(F.val('em_inst')), piece: pt === 'daily' || pt === 'piece' ? true : F.chk('em_pc'), join: F.val('em_join'), left: F.val('em_left') || '', epfNo: F.val('em_epfno'), bank: F.val('em_bank'), epf: F.chk('em_epf'), active: F.chk('em_act'), rateHistory: hist });
       t.put('mst_employees', p); t.audit(id ? 'update' : 'create', 'mst_employees', p.code, name);
     }).then(ok => { if (ok) { F.close(); F.render(); } });
   };

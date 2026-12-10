@@ -74,7 +74,7 @@
 
   /* ---------- jobs ---------- */
   F.jobDays = j => { const end = j.completed || today(); return Math.max(1, Math.round((new Date(end + 'T00:00:00') - new Date(j.date + 'T00:00:00')) / 864e5) + 1); };
-  F.jobItems = all => F.rows('prd_jobs').filter(j => all || j.status === 'open').sort((a, b) => b.no.localeCompare(a.no)).map(j => {
+  F.jobItems = all => F.rows('prd_jobs').filter(j => all || j.status === 'open').sort((a, b) => String(b.no || '').localeCompare(String(a.no || ''))).map(j => {
     const rel = F.jobReleased(j.id), late = j.status === 'open' && j.due && j.due < today();
     return { v: j.id, l: j.no + (j.title ? ' — ' + j.title : ''), g: j.status === 'open' ? 'Open jobs' : j.status === 'completed' ? 'Completed jobs' : 'Cancelled jobs', k: j.lines.map(l => ((F.item(l.item) || {}).code || '') + ' ' + ((F.variant(l.variant) || {}).color || '')).join(' ') + ' ' + F.pname(j.party), kind: 'job', ic: '🧰',
       tags: [[j.lines.map(l => (F.item(l.item) || {}).code).filter((x, i, a) => a.indexOf(x) === i).join(', '), 'c'], j.party ? [F.pname(j.party), ''] : null, [F.jobDays(j) + ' days', ''], late ? ['LATE', 'bad'] : null],

@@ -251,3 +251,57 @@
     F.run('dck', t => { t.put('sys_settings', r); t.audit('daycheck', 'sys_settings', d, 'day ' + d + ' checked' + (I.length ? ' with ' + I.length + ' open point(s)' : '')); }, F.fd(d) + ' marked as checked').then(() => F.render()); };
   const DR = F.routes.daily; if (DR) { const base = DR.render; DR.render = function () { const h = base.apply(this, arguments); try { const d = F.st('daily', { d: F.today() }).d, i = h.indexOf('<div class="pa">'), j = i < 0 ? -1 : h.indexOf('</div></div>', i), p = F.dayCheckHtml(d); return j < 0 ? p + h : h.slice(0, j + 12) + p + h.slice(j + 12); } catch (e) { return h; } }; }
 })(window.F);
+
+/* ============================================================================
+   👷 PAYROLL WATCH  (v3.17) — what a careful payroll officer checks every week
+   ============================================================================ */
+(F => {
+  const live = r => !['cancelled', 'draft'].includes(r.status);
+  F.payrollIssues = () => {
+    const I = [], add = x => I.push(Object.assign({ area: 'payroll' }, x)), T0 = F.today(), od = F.setting('openingDate') || '2000-01-01', E = F.rows('mst_employees'), nm = e => (e && e.name) || '?';
+    const runs = F.rows('pay_runs').filter(live);
+    /* 1 · balances that can never be on the wrong side */
+    const over = E.filter(e => F.drBal({ e: e.id, a: '2200' }) > 0), advNeg = E.filter(e => F.advBal(e.id) < 0), loanNeg = E.filter(e => F.loanBal(e.id) < 0);
+    if (over.length) add({ key: 'py-over', sev: 'err', t: over.length + ' employee' + (over.length > 1 ? 's were' : ' was') + ' paid more than earned', what: 'More was paid out than the posted pay runs owe — a payment was made twice or a run was cancelled after paying.', list: over.map(e => `${e.name}: overpaid ${F.m(F.drBal({ e: e.id, a: '2200' }))}`), go: 'payroll' });
+    if (advNeg.length || loanNeg.length) add({ key: 'py-advneg', sev: 'err', t: 'More advance / loan was recovered than given', what: 'An advance or loan balance is below zero — a recovery was entered twice or an advance is missing.', list: advNeg.map(e => `${e.name}: advance ${F.m(F.advBal(e.id))}`).concat(loanNeg.map(e => `${e.name}: loan ${F.m(F.loanBal(e.id))}`)), go: 'advances' });
+    /* 2 · the ledger agrees with the runs and the piece work */
+    const owedRuns = {}; runs.forEach(r => (r.lines || []).forEach(l => { owedRuns[l.emp] = (owedRuns[l.emp] || 0) + (l.net || 0) - (l.paid || 0); }));
+    const mis = E.filter(e => Math.abs(-F.drBal({ e: e.id, a: '2200' }) - (owedRuns[e.id] || 0)) > 1);
+    if (mis.length) add({ key: 'py-2200', sev: 'err', t: 'Salary owed in the ledger differs from the unpaid pay-run lines for ' + mis.length + ' employee' + (mis.length > 1 ? 's' : ''), what: 'Every rupee owed to staff should come from a posted run and leave through a payment. A manual journal or voucher on 2200 makes them disagree.', list: mis.map(e => `${e.name}: ledger ${F.m(-F.drBal({ e: e.id, a: '2200' }))}, unpaid run lines ${F.m(owedRuns[e.id] || 0)}`), go: 'payroll' });
+    const pcMis = E.filter(e => Math.abs(-F.drBal({ e: e.id, a: '2210' }) - F.sum(F.live('prd_logs').filter(l => l.emp === e.id && !l.run), l => l.amount || 0)) > 1);
+    if (pcMis.length) add({ key: 'py-2210', sev: 'err', t: 'Unpaid piece work in the ledger differs from the piece-work entries for ' + pcMis.length + ' employee' + (pcMis.length > 1 ? 's' : ''), what: 'Piece work entered but not yet in a run should equal the piece-wage payable (2210).', list: pcMis.map(e => `${e.name}: ledger ${F.m(-F.drBal({ e: e.id, a: '2210' }))}, entries ${F.m(F.sum(F.live('prd_logs').filter(l => l.emp === e.id && !l.run), l => l.amount || 0))}`), go: 'prodlog' });
+    /* 3 · attendance or piece work changed after it was paid */
+    const ATTW = { P: 1, H: .5, L: 1, A: 0, N: 0 }, chg = [], pch = [];
+    runs.filter(r => r.kind !== 'monthly').forEach(r => (r.lines || []).forEach(l => {
+      if (Array.isArray(l.dates) && l.daysB != null && l.days === l.daysB && l.wd == null) { let now = 0; l.dates.forEach(d => { const a = F.get('pay_attendance', d) || F.rows('pay_attendance').find(x => x.date === d); now += ATTW[((a && a.rows) || {})[l.emp] ? a.rows[l.emp].s : 'A'] || 0; }); if (Math.abs(now - l.daysB) > .001) chg.push(`${nm(F.emp(l.emp))}: ${r.no} paid ${l.daysB} days for ${F.fd(r.from)} – ${F.fd(r.to)}, attendance now says ${now}`); }
+      if ((l.logs || []).length) { const now = F.sum(F.rows('prd_logs').filter(x => l.logs.includes(x.id) && !['cancelled', 'void'].includes(x.status)), x => x.amount || 0); if (Math.abs(now - (l.piece || 0)) > 1) pch.push(`${nm(F.emp(l.emp))}: ${r.no} paid piece ${F.m(l.piece || 0)}, those entries are now ${F.m(now)}`); }
+    }));
+    if (chg.length) add({ key: 'py-attchg', sev: 'warn', t: 'Attendance was changed after it was paid (' + chg.length + ')', what: 'The days in a posted run no longer match attendance. Pay the difference in the next run (bonus / other deduction) or correct the attendance back.', list: chg, go: 'attendance' });
+    if (pch.length) add({ key: 'py-pcchg', sev: 'warn', t: 'Piece work was changed after it was paid (' + pch.length + ')', what: 'A piece-work entry paid in a run was edited or cancelled later — the person got more or less than the entries now show.', list: pch, go: 'prodlog' });
+    /* 4 · work done but not paid */
+    const wk = E.filter(e => e.active !== false && (F.isWageWorker(e) && e.payType !== 'piece' || e.payType === 'weekly')), unp = [];
+    if (F.attUnpaid) wk.forEach(e => { const a = F.attUnpaid(e.id, od > F.addDays(T0, -120) ? od : F.addDays(T0, -120), F.addDays(T0, -8)); if (a.days > 0) unp.push(`${e.name}: ${a.days} day${a.days === 1 ? '' : 's'} worked up to ${F.fd(F.addDays(T0, -8))} not paid yet`); });
+    if (unp.length) add({ key: 'py-unpaid', sev: 'warn', t: unp.length + ' worker' + (unp.length > 1 ? 's have' : ' has') + ' days more than a week old not in any wage run', what: 'Attendance days that were never put in a posted wage run. Build the wage run for those dates.', list: unp, go: 'payroll' });
+    const oldPc = F.live('prd_logs').filter(l => !l.run && l.date < F.addDays(T0, -14));
+    if (oldPc.length) add({ key: 'py-oldpc', sev: 'warn', t: 'Piece work older than two weeks not paid (' + F.m(F.sum(oldPc, l => l.amount)) + ')', what: 'Piece-work entries that are not in any posted wage run yet.', list: Object.entries(F.by(oldPc, l => l.emp)).map(([k, ls]) => `${nm(F.emp(k))}: ${ls.length} entries ${F.m(F.sum(ls, l => l.amount))} since ${F.fd(ls.map(l => l.date).sort()[0])}`), go: 'payroll' });
+    /* 5 · a monthly salary month missed */
+    const miss = []; for (let m0 = F.monthStart(od > F.addDays(T0, -100) ? od : F.addDays(T0, -100)); F.monthEnd(m0) < T0; m0 = F.addDays(F.monthEnd(m0), 1)) { const me = F.monthEnd(m0); E.filter(e => e.payType === 'monthly' && !(F.empJoin(e) && F.empJoin(e) > me) && !(e.left && e.left < m0) && (e.active !== false || (e.left && e.left >= m0))).forEach(e => { if (!runs.some(r => r.kind === 'monthly' && r.from === m0 && r.lines.some(l => l.emp === e.id))) miss.push(`${e.name}: ${m0.slice(0, 7)}`); }); }
+    if (miss.length) add({ key: 'py-month', sev: 'warn', t: 'Monthly salary not run for ' + miss.length + ' person-month' + (miss.length > 1 ? 's' : ''), what: 'A finished month with no posted monthly salary for these staff.', list: miss, go: 'payroll' });
+    /* 6 · posted but not handed over, drafts forgotten, EPF due */
+    const owe = runs.filter(r => r.date < F.addDays(T0, -7) && (r.lines || []).some(l => (l.net || 0) - (l.paid || 0) > 0));
+    if (owe.length) add({ key: 'py-notpaid', sev: 'info', t: owe.length + ' posted run' + (owe.length > 1 ? 's are' : ' is') + ' not fully paid after a week', what: 'Staff are still owed money from these runs — pay them in Pay & issue.', list: owe.map(r => `${r.no} ${F.fd(r.from)} – ${F.fd(r.to)}: ${F.m(F.sum(r.lines, l => (l.net || 0) - (l.paid || 0)))} unpaid`), go: 'payroll' });
+    const drafts = F.rows('pay_runs').filter(r => r.status === 'draft' && (r.date || r.to) < F.addDays(T0, -3));
+    if (drafts.length) add({ key: 'py-draft', sev: 'info', t: drafts.length + ' draft pay run' + (drafts.length > 1 ? 's' : '') + ' not posted', what: 'A draft is not in the books and nobody is owed from it. Post it or delete it.', list: drafts.map(r => `${r.no} ${F.fd(r.from)} – ${F.fd(r.to)}`), go: 'payroll' });
+    const epf = F.bal('2100'), oldE = runs.filter(r => (r.lines || []).some(l => l.epfEmp || l.epfCo) && r.to < F.monthStart(F.addDays(F.monthStart(T0), -1)));
+    if (epf > 0 && oldE.length) add({ key: 'py-epf', sev: 'warn', t: 'EPF / ETF ' + F.m(epf) + ' not remitted', what: 'Contributions of a month must be paid by the end of the following month. Remit them from Payroll → EPF / ETF.', go: 'payroll' });
+    /* 7 · employee records */
+    const noRate = E.filter(e => e.active !== false && e.payType !== 'piece' && !e.rate);
+    if (noRate.length) add({ key: 'py-norate', sev: 'err', t: noRate.length + ' employee' + (noRate.length > 1 ? 's have' : ' has') + ' no rate / salary', what: 'They would be paid 0.', list: noRate.map(e => e.name), go: 'employees' });
+    const noInst = E.filter(e => F.advBal(e.id) > 0 && !e.advInstall);
+    if (noInst.length) add({ key: 'py-inst', sev: 'info', t: noInst.length + ' advance' + (noInst.length > 1 ? 's have' : ' has') + ' no instalment set', what: 'Without an instalment the whole advance is taken from the next pay (it can be changed in the run). Set an instalment on the employee if it should be spread.', list: noInst.map(e => `${e.name}: ${F.m(F.advBal(e.id))}`), go: 'employees' });
+    const outside = []; F.rows('pay_attendance').filter(a => a.date >= F.addDays(T0, -60)).forEach(a => Object.entries(a.rows || {}).forEach(([id, r]) => { const e = F.emp(id); if (!e || (ATTW[r.s] || 0) === 0) return; if (e.left && a.date > e.left) outside.push(`${e.name}: ${r.s} on ${F.fd(a.date)} (last day ${F.fd(e.left)})`); }));
+    if (outside.length) add({ key: 'py-outside', sev: 'warn', t: 'Attendance marked after an employee\'s last working day (' + outside.length + ')', what: 'Marked present after leaving — they would be paid for it. Check the attendance or the last working day.', list: outside.slice(0, 20), go: 'attendance' });
+    return I;
+  };
+  const scan1 = F.brainScan; F.brainScan = function () { const R = scan1.apply(this, arguments); try { const P = F.payrollIssues(); P.forEach(x => R.issues.push(x)); [['py-over', 'Nobody was paid more than earned'], ['py-2200', 'Salary owed agrees with the unpaid pay-run lines'], ['py-2210', 'Unpaid piece work agrees with the piece-work entries'], ['py-attchg', 'No attendance changed after it was paid'], ['py-pcchg', 'No piece work changed after it was paid'], ['py-unpaid', 'Every worked day is in a wage run'], ['py-month', 'Every finished month has its monthly salary']].filter(([k]) => !P.some(x => x.key === k)).forEach(([, t]) => R.passed.push(t)); const o = { err: 0, warn: 1, info: 2 }; R.issues.sort((a, b) => o[a.sev] - o[b.sev]); F.S._brain = R.issues; F.S._brainN = R.issues.filter(x => x.sev !== 'info').length; } catch (e) { console.warn('payroll watch', e); } return R; };
+})(window.F);

@@ -40,7 +40,7 @@
   /* ======================= ADJUSTMENTS & STOCK TAKE ======================= */
   F.route('adjust', {
     title: 'Adjustments & Stock Take', render() {
-      const list = F.rows('inv_adjust').sort((a, b) => b.no.localeCompare(a.no));
+      const list = F.rows('inv_adjust').sort((a, b) => String(b.no || '').localeCompare(String(a.no || '')));
       return F.head('Stock adjustments & stock take', `<button class="btn p" data-act="adjNew" data-id="adjust">+ Adjustment</button><button class="btn p" data-act="adjNew" data-id="count">+ Stock take</button>`, 'Gains and losses post at average cost: Dr/Cr stock ↔ 5300 Stock Loss / Wastage. A stock take posts only the differences between counted and book quantity.')
         + F.table([['No', a => `<b>${a.no}</b>`], ['Date', a => F.fd(a.date)], ['Type', a => a.kind === 'count' ? 'Stock take' : 'Adjustment'], ['Reason', a => F.esc(a.reason || '')], ['Lines', a => a.lines.length, 'r'], ['Value', a => F.m(a.value), 'r'], ['Status', a => F.stBadge(a.status)], ['', a => a.status === 'posted' ? `<button class="btn sm d edit" data-act="adjCancel" data-id="${a.id}">Cancel</button>` : '']], list, { empty: 'No adjustments yet.' });
     }
