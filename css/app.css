@@ -254,3 +254,4 @@ table.cc td,table.cc th{padding:4px 8px}
 /* accounting brain */
 .card.brain{border-left:5px solid var(--bd)}.card.brain.err{border-left-color:var(--er,#dc2626)}.card.brain.warn{border-left-color:var(--wa,#d97706)}.card.brain.info{border-left-color:var(--p,#6d28d9)}
 .card.brain details ul{margin:6px 0 0;padding-left:18px}.card.brain li{margin:2px 0}
+.docbar{flex-wrap:wrap;gap:6px;align-items:center}.docbar select,.docbar input[type=search]{width:auto;flex:0 0 auto}

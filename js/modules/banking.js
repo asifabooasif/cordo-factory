@@ -19,12 +19,37 @@
     title: 'Vouchers & Expenses', render() {
       const s = F.st('vouchers', { k: '' }); const per = F.period('vouchers');
       const list = F.rows('bnk_vouchers').filter(F.cxF).filter(v => v.date >= s.from && v.date <= s.to && (!s.k || v.kind === s.k)).sort((a, b) => b.date.localeCompare(a.date) || String(b.no || '').localeCompare(String(a.no || '')));
-      return F.head('Vouchers & expenses', `<button class="btn p" data-act="vNew" data-id="payment">+ Payment / expense</button><button class="btn" data-act="vNew" data-id="receipt">+ Receipt</button><button class="btn" data-act="vNew" data-id="contra">+ Transfer</button>`, 'Every day-to-day expense (electricity, transport, tea, repairs, petty cash…) is a payment voucher. Factory costs can be charged to jobs on the same voucher.')
+      return F.head('Vouchers & expenses', `<button class="btn p" data-act="vSheet">🧾 Day expense sheet</button><button class="btn" data-act="vNew" data-id="payment">+ Payment / expense</button><button class="btn" data-act="vNew" data-id="receipt">+ Receipt</button><button class="btn" data-act="vNew" data-id="contra">+ Transfer</button>`, 'Every day-to-day expense (electricity, transport, tea, repairs, petty cash…) is a payment voucher. Factory costs can be charged to jobs on the same voucher.')
         + per + `<div class="pbar">${[['', 'All'], ['payment', 'Payments'], ['receipt', 'Receipts'], ['contra', 'Transfers']].map(([k, l]) => `<button class="btn sm ${s.k === k ? 'p' : ''}" data-act="vF" data-id="${k}">${l}</button>`).join('')}</div>`
         + F.table([['No', v => `<b>${v.no}</b>`], ['Date', v => F.fd(v.date)], ['Type', v => KIND[v.kind]], ['Account', v => F.esc((F.acct(v.acc) || {}).name || '')], ['Details', v => v.kind === 'contra' ? '→ ' + F.esc((F.acct(v.to) || {}).name || '') : v.lines.map(l => F.esc((F.acct(l.a) || {}).name || l.a) + (l.memo ? ' (' + F.esc(l.memo) + ')' : '')).join('; ')], ['Payee / payer', v => F.esc(v.payee || '')], ['Amount', v => F.m(v.total), 'r', rs => F.m(F.sum(rs.filter(v => v.status !== 'cancelled'), v => v.total))], ['Jobs', v => { const a = F.allocsOf(v.je); return a.length ? F.badge(a.length + ' job', 'b') : ''; }], ['', v => `<button class="btn sm" data-act="vPrint" data-id="${v.id}">Print</button>${v.status === 'posted' ? ` <button class="btn sm d edit" data-act="vCancel" data-id="${v.id}">Cancel</button>` : ' ' + F.stBadge(v.status)}`]], list, { empty: 'No vouchers in this period.' });
     }
   });
   F.act.vF = k => { F.st('vouchers').k = k; F.render(); };
+  /* 🧾 DAY EXPENSE SHEET (v3.18) — all the small expenses of one day on one screen: each row its own payee, head, amount and job;
+     one save posts a numbered payment voucher per row (so every expense keeps its own payee, number and job) */
+  const jobOpts = () => [['', '— not to a job —'], ['pairs', 'Split over open jobs by size']].concat(F.openJobs().map(j => [j.id, 'Job ' + j.no + (j.title ? ' · ' + j.title : '')]));
+  F.act.vSheet = () => {
+    F.modal('🧾 Day expense sheet', `<p class="muted sm">Type every expense of the day — tea, transport, repairs, electricity, small purchases of services… One row = one voucher. Stock items (glue, thread, packing) go in <b>Purchases → 💵 Cash purchase</b> instead, so they come into stock.</p>
+      <div class="row3">${F.fld('Date', F.inp('vs_d', today(), { type: 'date' }))}${F.fld('Paid from', `<select id="vs_acc">${F.accOpts(a => a.kind === 'cash' || a.kind === 'bank')}</select>`)}${F.fld('', `<label class="sm"><input type="checkbox" id="vs_copy" checked> New row copies the head of the row above</label>`)}</div>`
+      + F.grid('vs', [{ k: 'payee', h: 'Paid to', t: 'text', w: '16%' }, { k: 'a', h: 'Expense head', t: 'acc', items: vAccItems, w: '26%' }, { k: 'memo', h: 'Description', t: 'text' }, { k: 'amt', h: 'Amount', t: 'money', w: '12%' }, { k: 'job', h: 'Charge to job', t: 'sel', opts: jobOpts(), w: '18%' }], [{}, {}, {}, {}, {}], { foot: rs => { const v = rs.filter(r => r.a && r.amt); return `<div class="totbox"><div><span>Rows</span><b>${v.length}</b></div><div class="t"><span>Total paid</span><b>${F.m(F.sum(v, r => r.amt || 0))}</b></div></div>`; }, change: (r, k) => { if (k === 'amt' && F.chk('vs_copy')) { const rs = F.G.vs.rows, i = rs.indexOf(r); if (i === rs.length - 1) { rs.push({ a: r.a, job: r.job }); return true; } } } }),
+      `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="vSheetSave">Post all</button>`, 'xl');
+  };
+  F.act.vSheetSave = () => F.run('vsheet', t => {
+    const date = F.val('vs_d'), acc = F.val('vs_acc'); if (!date || !acc) throw new Error('Choose the date and the account');
+    const rows = F.G.vs.rows.map((r, i) => Object.assign({ n: i + 1 }, r)).filter(r => r.a || r.amt || r.payee || r.memo);
+    rows.forEach(r => { if (!r.a || !(r.amt > 0)) throw new Error('Row ' + r.n + ': choose the expense head and enter the amount (or clear the row)'); });
+    if (!rows.length) throw new Error('Type at least one expense');
+    const total = F.sum(rows, r => r.amt);
+    if ((F.acct(acc) || {}).kind === 'cash' && F.bal(acc, { to: date }) < total && !F.ask('Cash in ' + F.acct(acc).name + ' would go below zero (' + F.m(F.bal(acc, { to: date })) + ' available, ' + F.m(total) + ' to pay). Post anyway?')) throw new Error('Cancelled');
+    const nos = [];
+    rows.forEach(r => { const id = F.uid(), no = t.no('PV'), src = { t: 'voucher', id, no }, narr = 'Payment / expense' + (r.payee ? ' — ' + r.payee : '') + (r.memo ? ' · ' + r.memo : '');
+      const je = t.post({ date, narr: no + ' ' + narr, src, lines: [{ a: r.a, dr: r.amt, memo: r.memo || '' }, { a: acc, cr: r.amt }] });
+      if (r.job) { try { F.txAllocate(t, je, r.job === 'pairs' ? F.openJobs().map(j => ({ job: j.id, w: Math.max(1, (j.pairs || 0) - F.jobReleased(j.id)) })) : [{ job: r.job, w: 1 }]); } catch (e) { throw new Error('Row ' + r.n + ' (' + ((F.acct(r.a) || {}).name || r.a) + '): ' + e.message); } }
+      t.put('bnk_vouchers', { id, no, kind: 'payment', date, acc, to: '', payee: r.payee || '', ref: '', narr, lines: [{ a: r.a, amount: r.amt, memo: r.memo || '' }], total: r.amt, je: je.id, status: 'posted', sheet: date });
+      nos.push(no); });
+    t.audit('post', 'bnk_vouchers', nos[0] + (nos.length > 1 ? ' – ' + nos[nos.length - 1] : ''), rows.length + ' expenses ' + F.m(total));
+    t.note && t.note(`<h3>Day expense sheet</h3><p>${rows.length} vouchers ${nos[0]}${nos.length > 1 ? ' – ' + nos[nos.length - 1] : ''} · total <b>${F.rs(total)}</b> from ${F.esc((F.acct(acc) || {}).name || acc)}</p>`);
+  }, 'Expenses posted').then(ok => { if (ok) { F.close(); F.render(); } });
   /* a supplier with unpaid bills typed as payee: point to Supplier Payments so the bills get settled */
   F.on.vcPayee = t => { const p = F.rows('mst_parties').find(x => x.name.toLowerCase() === t.value.trim().toLowerCase() && x.type !== 'customer'), w = F.$('vc_pw'); if (!w) return; w.textContent = p && F.openBills(p.id).length ? p.name + ' has unpaid bills — use Purchases → Supplier Payments so they are settled.' : ''; };
   F.act.vNew = kind => {

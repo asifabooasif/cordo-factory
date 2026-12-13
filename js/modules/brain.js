@@ -305,3 +305,18 @@
   };
   const scan1 = F.brainScan; F.brainScan = function () { const R = scan1.apply(this, arguments); try { const P = F.payrollIssues(); P.forEach(x => R.issues.push(x)); [['py-over', 'Nobody was paid more than earned'], ['py-2200', 'Salary owed agrees with the unpaid pay-run lines'], ['py-2210', 'Unpaid piece work agrees with the piece-work entries'], ['py-attchg', 'No attendance changed after it was paid'], ['py-pcchg', 'No piece work changed after it was paid'], ['py-unpaid', 'Every worked day is in a wage run'], ['py-month', 'Every finished month has its monthly salary']].filter(([k]) => !P.some(x => x.key === k)).forEach(([, t]) => R.passed.push(t)); const o = { err: 0, warn: 1, info: 2 }; R.issues.sort((a, b) => o[a.sev] - o[b.sev]); F.S._brain = R.issues; F.S._brainN = R.issues.filter(x => x.sev !== 'info').length; } catch (e) { console.warn('payroll watch', e); } return R; };
 })(window.F);
+
+/* ============================================================================
+   📦 STOCK BY DATE (v3.18) — catch-up safety: an issue / delivery dated before the purchase that brought the stock in
+   ============================================================================ */
+(F => {
+  F.stockDateIssues = () => { const by = {}; F.rows('inv_moves').forEach(m => { (by[F.key(m.item, m.variant)] = by[F.key(m.item, m.variant)] || []).push(m); }); const out = [];
+    Object.entries(by).forEach(([k, ms]) => { ms.sort((a, b) => String(a.date).localeCompare(String(b.date)) || (b.qty - a.qty)); let q = 0, bad = null; const days = {}; ms.forEach(m => { days[m.date] = (days[m.date] || 0) + (m.qty || 0); });
+      Object.keys(days).sort().forEach(d => { q += days[d]; if (q < -0.0005 && !bad) bad = { d, q }; });
+      if (bad) { const m0 = ms.find(m => m.date === bad.d && m.qty < 0) || {}, later = ms.filter(m => m.date > bad.d && m.qty > 0).map(m => m.date).sort()[0]; out.push({ k, item: m0.item || ms[0].item, variant: m0.variant || ms[0].variant, d: bad.d, short: -bad.q, doc: (m0.src || {}).no || '', later }); } });
+    return out; };
+  const scan2 = F.brainScan; F.brainScan = function () { const R = scan2.apply(this, arguments); try { const S = F.stockDateIssues();
+      if (S.length) R.issues.unshift({ area: 'stock', key: 'stk-date', sev: 'err', t: S.length + ' item' + (S.length > 1 ? 's go' : ' goes') + ' below zero on a date — taken out before it was bought', what: 'A material issue or delivery is dated before the purchase / GRN that brought the stock in. The quantity is right today, but on that day the stock was negative and the cost used the later purchase price. Change the date of the issue (or of the bill / GRN) so the stock comes in first.', list: S.map(x => `${F.skuLabel(x.item, x.variant)}: short ${F.qf(x.short)} on ${F.fd(x.d)}${x.doc ? ' (' + x.doc + ')' : ''}${x.later ? ' · came in ' + F.fd(x.later) : ''}`), go: 'stock' });
+      else R.passed.push('No stock is taken out before it was bought');
+      F.S._brain = R.issues; F.S._brainN = R.issues.filter(x => x.sev !== 'info').length; } catch (e) { console.warn('stock by date', e); } return R; };
+})(window.F);

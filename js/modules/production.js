@@ -56,7 +56,11 @@
   const bomReview = (need, p) => { if (!need.length) return '<p class="note w">These articles have no BOM. Add a BOM under Items & BOM, or issue materials manually after creating the job.</p>'; let tot = 0; const rows = need.map((n, i) => { const s = F.stock(n.item, n.variant), avg = F.avgCost(n.item, n.variant), v = Math.round(avg * n.qty); tot += v; return `<tr><td><input type="checkbox" class="${p}_on" data-i="${i}" checked></td><td>${F.esc(F.skuLabel(n.item, n.variant))}</td><td class="r"><input class="${p}_q r" data-i="${i}" type="number" step="any" value="${n.qty}" style="width:100px"></td><td class="r ${s.qty < n.qty ? 'bad' : ''}">${F.qf(s.qty)}</td><td class="r">${F.m(avg)}</td><td class="r">${F.m(v)}</td></tr>`; }).join(''); F.S['_need_' + p] = need; return `<div class="tw"><table><tr><th></th><th>Material</th><th class="r">Qty to issue</th><th class="r">In stock</th><th class="r">Avg cost</th><th class="r">Value</th></tr>${rows}<tr class="sub"><td colspan="5">Estimated material cost</td><td class="r">${F.m(tot)}</td></tr></table></div>`; };
   const readReview = p => (F.S['_need_' + p] || []).map((n, i) => ({ item: n.item, variant: n.variant, qty: F.q3(parseFloat(F.$$('.' + p + '_q').find(x => +x.dataset.i === i).value) || 0), on: F.$$('.' + p + '_on').find(x => +x.dataset.i === i).checked })).filter(x => x.on && x.qty > 0);
   F.act.jobCreateNoIssue = () => { F.S._job.issue = false; F.act.jobCreate(); };
-  F.act.jobCreate = () => F.run('job', t => {
+  /* back-dated issue: is there enough stock ON THAT DAY (not only today)? asks once, before saving */
+  F.backIssueOk = (date, lines) => { if (!date || date >= F.today()) return true; const short = (lines || []).filter(l => !l.allow && l.qty > 0).map(l => ({ l, has: F.stock(l.item, l.variant, date).qty })).filter(x => x.has < x.l.qty - 1e-9);
+    return !short.length || F.ask('Back-dated issue on ' + F.fd(date) + ' — on that day there was not enough:\n' + short.map(x => '• ' + F.skuLabel(x.l.item, x.l.variant) + ': ' + F.qf(Math.max(0, x.has)) + ' in stock, ' + F.qf(x.l.qty) + ' to issue').join('\n') + '\n\nThe rest arrived later. Enter the purchase / GRN that came before this day first (or change its date), so the cost is right.\n\nIssue anyway dated ' + F.fd(date) + '?'); };
+  F.act.jobCreate = () => { if (F.S._job && F.S._job.issue && !F.backIssueOk(F.S._job.date, readReview('jr'))) return; return jobCreate0(); };
+  const jobCreate0 = () => F.run('job', t => {
     const j = F.S._job, id = F.uid(), no = t.no('JOB');
     const job = t.put('prd_jobs', { id, no, date: j.date, title: j.title, party: j.party, due: j.due, lines: j.lines, pairs: jobPairs(j.lines), status: 'open', quote: F.S._jobQuote || '' });
     if (j.issue) { const ls = readReview('jr'); if (ls.length) txIssue(t, job, j.date, ls, 'issue', 'BOM issue on job creation'); }
@@ -132,7 +136,8 @@
     F.S._issNeed = need;
   };
   F.act.issBom = () => { F.G.is.rows = F.S._issNeed.map(n => ({ sku: F.key(n.item, n.variant), qty: n.qty })); F.gridRedraw('is'); };
-  F.act.issSave = id => F.run('iss', t => { const ls = F.G.is.rows.filter(r => r.sku && r.qty > 0).map(r => { const [item, variant] = skuOf(r.sku); return { item, variant, qty: F.q3(r.qty) }; }); if (!ls.length) throw new Error('Enter quantities'); txIssue(t, F.job(id), F.val('is_d'), ls, F.val('is_k'), F.val('is_n')); }, 'Posted').then(ok => { if (ok) F.act.jobView(id); });
+  F.act.issSave = id => { if (F.val('is_k') !== 'return' && !F.backIssueOk(F.val('is_d'), F.G.is.rows.filter(r => r.sku && r.qty > 0).map(r => { const [item, variant] = skuOf(r.sku); return { item, variant, qty: F.q3(r.qty) }; }))) return; return issSave0(id); };
+  const issSave0 = id => F.run('iss', t => { const ls = F.G.is.rows.filter(r => r.sku && r.qty > 0).map(r => { const [item, variant] = skuOf(r.sku); return { item, variant, qty: F.q3(r.qty) }; }); if (!ls.length) throw new Error('Enter quantities'); txIssue(t, F.job(id), F.val('is_d'), ls, F.val('is_k'), F.val('is_n')); }, 'Posted').then(ok => { if (ok) F.act.jobView(id); });
   F.act.issCancel = iid => { if (!F.ask('Cancel this material note?')) return; F.run('issc', t => { const i = F.get('prd_issues', iid); t.voidMoves(iid); t.voidJe(i.je); t.put('prd_issues', Object.assign(F.clone(i), { status: 'cancelled' })); }, 'Cancelled').then(ok => { if (ok) F.act.jobView(F.get('prd_issues', iid).job); }); };
 
   /* ---------- release finished goods ---------- */
