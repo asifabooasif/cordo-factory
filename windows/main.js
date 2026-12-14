@@ -87,7 +87,7 @@ function buildMenu() {
     { label: '&Entries', submenu: [cmd('Sales invoice', 'invoice', 'F4'), cmd('Customer receipt', 'receipt', 'F5'), cmd('Supplier bill', 'bill', 'F8'), cmd('Supplier payment', 'payment', 'F9'), cmd('Payment / expense voucher', 'voucher', 'F6'), cmd('Journal entry', 'journal', 'F7'), { type: 'separator' }, cmd('New job', 'job', 'CmdOrCtrl+J'), cmd('Daily production', 'production', 'F3'), cmd('Wage run', 'wagerun', 'CmdOrCtrl+W')] },
     { label: '&Go', submenu: [go('Dashboard', 'dashboard', 'CmdOrCtrl+1'), go('Sales invoices', 'invoices', 'CmdOrCtrl+2'), go('Supplier bills', 'bills', 'CmdOrCtrl+3'), go('Stock', 'stock', 'CmdOrCtrl+4'), go('Jobs', 'jobs', 'CmdOrCtrl+5'), go('Daily production', 'prodlog', 'CmdOrCtrl+6'), go('Payroll', 'payroll', 'CmdOrCtrl+7'), go('Cheque desk', 'cheques', 'CmdOrCtrl+8'), go('Ledgers', 'ledgers', 'CmdOrCtrl+9'), go('Reports', 'reports', 'CmdOrCtrl+0'), { type: 'separator' }, go('Fixed & recurring costs', 'recurring'), go('Books check', 'health'), go('Pictures & Google Drive', 'pictures')] },
     { label: '&View', submenu: [{ role: 'reload', accelerator: 'CmdOrCtrl+R' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'zoomIn', accelerator: 'CmdOrCtrl+=' }, { role: 'zoomOut' }, { role: 'resetZoom' }].concat(app.isPackaged ? [] : [{ type: 'separator' }, { role: 'toggleDevTools', accelerator: 'CmdOrCtrl+Shift+I' }]) },
-    { label: '&Help', submenu: [go('User guide', 'guide', 'F1'), { label: 'Keyboard shortcuts', accelerator: 'CmdOrCtrl+/', click: () => send('keys') }, { label: 'Open data folder', click: () => { fs.mkdirSync(dataDir(), { recursive: true }); shell.openPath(dataDir()); } }, { type: 'separator' }, { label: 'About', click: () => dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'CORDO — Factory ERP', detail: 'Version ' + app.getVersion() + '\n' + (BUNDLED ? 'Built-in app (works offline)' : 'Website: ' + URL_) + '\nData folder: ' + dataDir() }) }] }
+    { label: '&Help', submenu: [go('User guide', 'guide', 'F1'), { label: 'Keyboard shortcuts', accelerator: 'CmdOrCtrl+/', click: () => send('keys') }, { label: 'Open data folder', click: () => { fs.mkdirSync(dataDir(), { recursive: true }); shell.openPath(dataDir()); } }, { type: 'separator' }, { label: 'Check for updates…', click: () => checkUpdates(true) }, { label: 'Repair (clear cache and reload)', click: () => repair() }, { type: 'separator' }, { label: 'About', click: () => dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'CORDO — Factory ERP', detail: 'Version ' + app.getVersion() + '\n' + (BUNDLED ? 'Built-in app (works offline)' : 'Website: ' + URL_) + '\nData folder: ' + dataDir() }) }] }
   ]));
 }
 async function restoreFile() {
@@ -117,6 +117,9 @@ function create() {
     if (authHost(url) || isOurs(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, parent: win } };
     shell.openExternal(url); return { action: 'deny' };
   });
+  /* self-recovery: a crashed or frozen screen reloads instead of leaving a dead window */
+  win.webContents.on('render-process-gone', (e, d) => { if (d && d.reason === 'clean-exit') return; setTimeout(() => { if (!win.isDestroyed()) win.loadURL(START); }, 800); });
+  win.on('unresponsive', () => { dialog.showMessageBox(win, { type: 'warning', buttons: ['Wait', 'Reload'], defaultId: 0, cancelId: 0, title: 'CORDO is not responding', message: 'The screen is not responding.', detail: 'Saved entries are safe. Reload the screen?' }).then(r => { if (r.response === 1 && !win.isDestroyed()) win.reload(); }).catch(() => { }); });
   win.webContents.on('did-fail-load', (e, code, d, u, main) => { if (main && code !== -3) win.loadFile(path.join(__dirname, 'offline.html'), { query: { url: START } }); });
   if (!START) win.loadFile(path.join(__dirname, 'offline.html'), { query: { url: '' } }); else win.loadURL(START);
   return win;
@@ -124,19 +127,27 @@ function create() {
 app.whenReady().then(async () => { await serve(); buildMenu(); if (winCfg().tray !== false) buildTray(); create(); app.on('second-instance', showWin); app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) create(); });
   /* automatic updates from GitHub Releases: check at start and every 4 hours, download in the background,
      then ask "Restart now / Later" (Later = installs when the app is closed) */
+  /* a new app version starts clean: no old cached copies */
+  try { const vf = jfile('last-version.json'), last = readJ('last-version.json', {}).v; if (last !== app.getVersion()) { const { session } = require('electron'); await session.defaultSession.clearCache(); await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }); writeJ('last-version.json', { v: app.getVersion() }); } } catch (e) { }
   try {
-    const { autoUpdater } = require('electron-updater');
+    const { autoUpdater } = require('electron-updater'); updater = autoUpdater;
     autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('update-not-available', () => { if (manualCheck) { manualCheck = false; dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'CORDO is up to date', detail: 'Version ' + app.getVersion() }).catch(() => { }); } });
+    autoUpdater.on('update-available', i => { if (manualCheck) { manualCheck = false; dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'Downloading CORDO ' + i.version + '…', detail: 'You will be asked to restart when it is ready.' }).catch(() => { }); } });
+    autoUpdater.on('error', er => { if (manualCheck) { manualCheck = false; dialog.showMessageBox(mainWin, { type: 'warning', title: 'CORDO', message: 'Could not check for updates', detail: String(er && er.message || er).slice(0, 300) + '\n\nCheck the internet connection and try again.' }).catch(() => { }); } });
     autoUpdater.on('update-downloaded', info => {
       const w = BrowserWindow.getAllWindows()[0];
       dialog.showMessageBox(w, { type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, title: 'Update ready',
         message: 'CORDO ' + info.version + ' is ready.', detail: 'Restart now to use the new version (your data is kept). "Later" installs it when you close the app.' })
         .then(r => { if (r.response === 0) { quitting = true; autoUpdater.quitAndInstall(); } }).catch(() => { });
     });
-    const check = () => autoUpdater.checkForUpdates().catch(() => { });
-    check(); setInterval(check, 4 * 3600 * 1000);
+    checkUpdates(false); setInterval(() => checkUpdates(false), 3600 * 1000);
   } catch (e) { } });
 app.on('window-all-closed', () => app.quit());
+let updater = null, manualCheck = false;
+function checkUpdates(manual) { if (!updater) { if (manual) dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'Updates are not available in this copy', detail: 'Install CORDO from the Setup file to get automatic updates.' }).catch(() => { }); return; } manualCheck = !!manual; updater.checkForUpdates().catch(() => { }); }
+async function repair() { const r = await dialog.showMessageBox(mainWin, { type: 'question', buttons: ['Repair', 'Cancel'], defaultId: 0, cancelId: 1, title: 'Repair CORDO', message: 'Clear the cached copy and reload?', detail: 'Your saved entries are kept (they are in the cloud and in the local database). Use this if screens behave strangely.' }); if (r.response !== 0) return; try { const { session } = require('electron'); await session.defaultSession.clearCache(); await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }); } catch (e) { } if (mainWin) mainWin.loadURL(START); }
+ipcMain.handle('desk:update', e => { if (!trusted(e)) throw new Error('Not allowed'); checkUpdates(true); return true; });
 const trusted = e => { try { return isOurs(e.senderFrame.url); } catch (x) { return false; } };
 
 /* ---------- desktop bridge: backups ---------- */
