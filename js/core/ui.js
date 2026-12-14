@@ -105,9 +105,10 @@
      o: { amt: r => amount, bal: r => balance still open, party: field holding the party id, txt: r => extra searchable text } */
   const SORTS = [['no-d', 'Newest number first'], ['no-a', 'Oldest number first'], ['date-d', 'Date: newest first'], ['date-a', 'Date: oldest first'], ['amt-d', 'Amount: highest first'], ['amt-a', 'Amount: lowest first'], ['bal-d', 'Still open: highest first'], ['party', 'Party A → Z']];
   const natNo = (a, b) => String(a.no || '').localeCompare(String(b.no || ''), undefined, { numeric: true });
-  F.docBar = (r, rows, o) => { o = o || {}; const s = F.st(r); if (!s.dfrom) s.dfrom = '2000-01-01'; if (!s.dto) s.dto = '2099-12-31'; if (!s.dsort) s.dsort = 'no-d'; if (s.dq == null) s.dq = '';
+  F.docBar = (r, rows, o) => { o = o || {}; const s = F.st(r); if (!s.dfrom) s.dfrom = '2000-01-01'; if (!s.dto) s.dto = '2099-12-31'; if (!s.dsort) s.dsort = 'no-d'; if (s.dq == null) s.dq = ''; if (!s.dob) { try { s.dob = localStorage.getItem('cordo_dob_' + r) || 'all'; } catch (e) { s.dob = 'all'; } }
     const pname = x => o.party ? (F.pname ? F.pname(x[o.party]) : '') : '', q = String(s.dq || '').trim().toLowerCase();
-    let L = rows.filter(x => !x.date || (x.date >= s.dfrom && x.date <= s.dto));
+    const nOb = rows.filter(x => x.opening).length, obMode = s.dob || 'all';
+    let L = rows.filter(x => !x.date || (x.date >= s.dfrom && x.date <= s.dto)).filter(x => obMode === 'all' || (obMode === 'hide' ? !x.opening : x.opening));
     if (q) L = L.filter(x => [x.no, x.ref, x.payee, x.narr, x.poNo, pname(x), o.txt ? o.txt(x) : '', o.amt ? F.dc(o.amt(x)) : ''].join(' ').toLowerCase().includes(q));
     const amt = x => o.amt ? o.amt(x) || 0 : x.total || x.amount || x.value || 0, bal = x => o.bal ? o.bal(x) || 0 : 0;
     const k = s.dsort || 'no-d', C = { 'no-d': (a, b) => natNo(b, a), 'no-a': natNo, 'date-d': (a, b) => String(b.date || '').localeCompare(String(a.date || '')) || natNo(b, a), 'date-a': (a, b) => String(a.date || '').localeCompare(String(b.date || '')) || natNo(a, b), 'amt-d': (a, b) => amt(b) - amt(a), 'amt-a': (a, b) => amt(a) - amt(b), 'bal-d': (a, b) => bal(b) - bal(a) || natNo(b, a), party: (a, b) => pname(a).localeCompare(pname(b)) || natNo(b, a) };
@@ -116,11 +117,12 @@
     const html = `<div class="pbar docbar"><label>From <input type="date" value="${all ? '' : s.dfrom}" data-on="dDate" data-r="${r}" data-k="dfrom"></label><label>To <input type="date" value="${all ? '' : s.dto}" data-on="dDate" data-r="${r}" data-k="dto"></label>${P('t', 'Today')}${P('w', 'This week')}${P('m', 'This month')}${P('lm', 'Last month')}${P('all', 'All')}
       <input type="search" placeholder="🔍 Number, party, ref, amount…" value="${F.esc(s.dq || '')}" data-on="dQ" data-r="${r}" style="min-width:200px">
       <select data-on="dSort" data-r="${r}">${SORTS.filter(x => x[0] !== 'bal-d' || o.bal).filter(x => x[0] !== 'party' || o.party).map(x => `<option value="${x[0]}" ${k === x[0] ? 'selected' : ''}>${x[1]}</option>`).join('')}</select>
-      <span class="muted sm">${L.length} of ${rows.length}${o.amt || rows.some(x => x.total != null) ? ' · total ' + F.m(F.sum(L.filter(x => !['cancelled', 'void'].includes(x.status)), amt)) : ''}</span></div>`;
+      ${nOb ? `<select data-on="dOb" data-r="${r}" style="width:auto"><option value="all" ${obMode === 'all' ? 'selected' : ''}>With opening balances (${nOb})</option><option value="hide" ${obMode === 'hide' ? 'selected' : ''}>Hide opening balances</option><option value="only" ${obMode === 'only' ? 'selected' : ''}>Only opening balances</option></select>` : ''}<span class="muted sm">${L.length} of ${rows.length}${o.amt || rows.some(x => x.total != null) ? ' · total ' + F.m(F.sum(L.filter(x => !['cancelled', 'void'].includes(x.status)), amt)) : ''}</span></div>`;
     return { html, rows: L }; };
   F.on.dDate = t => { const s = F.st(t.dataset.r); s[t.dataset.k] = t.value || (t.dataset.k === 'dfrom' ? '2000-01-01' : '2099-12-31'); s.dpre = ''; F.render(); };
   F.on.dQ = t => { F.st(t.dataset.r).dq = t.value; F.render(); setTimeout(() => { const el = document.querySelector(`[data-on="dQ"][data-r="${t.dataset.r}"]`); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); };
   F.on.dSort = t => { F.st(t.dataset.r).dsort = t.value; F.render(); };
+  F.on.dOb = t => { F.st(t.dataset.r).dob = t.value; try { localStorage.setItem('cordo_dob_' + t.dataset.r, t.value); } catch (e) { } F.render(); };
   F.act.dpre = v => { const [r, p] = v.split('|'), s = F.st(r), t = F.today(); s.dpre = p;
     if (p === 't') { s.dfrom = t; s.dto = t; } if (p === 'w') { const g = (new Date(t + 'T00:00:00').getDay() + 6) % 7; s.dfrom = F.addDays(t, -g); s.dto = F.addDays(s.dfrom, 6); }
     if (p === 'm') { s.dfrom = F.monthStart(t); s.dto = F.monthEnd(t); } if (p === 'lm') { const d = F.addDays(F.monthStart(t), -1); s.dfrom = F.monthStart(d); s.dto = F.monthEnd(d); } if (p === 'all') { s.dfrom = '2000-01-01'; s.dto = '2099-12-31'; } F.render(); };
