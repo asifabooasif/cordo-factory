@@ -331,3 +331,21 @@
     if (D.length) I.push({ area: 'data', key: 'dt-rates', sev: 'warn', t: D.length + ' categor' + (D.length > 1 ? 'y rates differ' : 'y rate differs') + ' from the operation\'s own rate', what: 'Each category keeps the rate copied when the operation was linked, so editing the operation did not reach it. Daily production uses the category rate. Fix uses the operation rate (or change it per category in Operations & Processes if the difference is on purpose).', list: D.map(d => `${d.c} · ${op(d.op).name}: category ${F.m(d.was)}, operation ${F.m(d.now)}`), fix: 'dataFixRates', go: 'operations' });
     return I; };
 })(window.F);
+
+/* ============================================================================
+   ⋯ ROW ACTION MENUS (v3.21) — in every list, a cell with two or more action
+   buttons is folded into one small "⋯" button that opens a menu
+   (open, print, edit, cancel …). Entry tables and single buttons are untouched.
+   ============================================================================ */
+(F => {
+  const isAct = el => (el.tagName === 'BUTTON' || el.tagName === 'A') && (el.dataset.act || el.getAttribute('href'));
+  const fold = root => { if (!root) return; root.querySelectorAll('td').forEach(td => { if (td.dataset.kb || td.closest('.grid,[data-grid],form,.nokb')) return; const kids = [...td.children]; if (kids.length < 2 || !kids.every(isAct) || td.textContent.trim().length > 120) return;
+      td.dataset.kb = '1'; const wrap = document.createElement('div'); wrap.className = 'kb'; const b = document.createElement('button'); b.type = 'button'; b.className = 'kbt'; b.title = 'Actions'; b.textContent = '⋯'; const m = document.createElement('div'); m.className = 'km';
+      kids.forEach(k => { k.classList.remove('sm'); if (/cancel|delete|remove|void|purge/i.test((k.dataset.act || '') + ' ' + k.textContent)) k.classList.add('kd'); m.appendChild(k); }); wrap.appendChild(b); wrap.appendChild(m); td.appendChild(wrap); td.classList.add('kbc'); }); };
+  let pend = 0; const run = () => { pend = 0; fold(document.getElementById('view')); };
+  const start = () => { const v = document.getElementById('view'); if (!v) return setTimeout(start, 500); new MutationObserver(() => { if (!pend) pend = requestAnimationFrame(run); }).observe(v, { childList: true, subtree: true }); run(); };
+  start();
+  const close = () => document.querySelectorAll('.kb.o').forEach(k => k.classList.remove('o'));
+  document.addEventListener('click', e => { const t = e.target.closest('.kbt'); if (t) { e.preventDefault(); e.stopPropagation(); const k = t.parentElement, open = k.classList.contains('o'); close(); if (!open) { k.classList.add('o'); const r = t.getBoundingClientRect(), m = k.querySelector('.km'); m.style.top = Math.min(r.bottom + 4, window.innerHeight - m.offsetHeight - 8) + 'px'; m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px'; } return; } if (e.target.closest('.km')) { setTimeout(close, 0); return; } close(); }, true);
+  window.addEventListener('scroll', close, true); document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+})(window.F);
