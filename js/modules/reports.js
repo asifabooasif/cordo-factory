@@ -121,7 +121,7 @@
 
   /* ---------- inventory & production ---------- */
   rep('smov', 'Inventory & production', 'Stock movement summary', (from, to) => {
-    const op = F.stockMap(F.addDays(from, -1)), mv = {}; F.rows('inv_moves').filter(m => m.date >= from && m.date <= to).forEach(m => { const k = F.key(m.item, m.variant), x = mv[k] || (mv[k] = { iq: 0, iv: 0, oq: 0, ov: 0 }); if (m.qty > 0 || (m.qty === 0 && m.value > 0)) { x.iq += m.qty; x.iv += m.value; } else { x.oq -= m.qty; x.ov -= m.value; } });
+    const op = F.stockMap(F.addDays(from, -1)), mv = {}; F.rows('inv_moves').filter(m => m.date >= from && m.date <= to && !(m.void || m.type === 'cancel')).forEach(m => { const k = F.key(m.item, m.variant), x = mv[k] || (mv[k] = { iq: 0, iv: 0, oq: 0, ov: 0 }); if (m.qty > 0 || (m.qty === 0 && m.value > 0)) { x.iq += m.qty; x.iv += m.value; } else { x.oq -= m.qty; x.ov -= m.value; } });
     const ks = F.skus().map(s => F.key(s.item, s.variant)).filter(k => op[k] || mv[k]);
     const o = k => op[k] || { qty: 0, value: 0 }, x = k => mv[k] || { iq: 0, iv: 0, oq: 0, ov: 0 };
     return F.table([['Item', k => F.esc(F.skuLabel(...k.split('|')))], ['Opening qty', k => F.qf(o(k).qty), 'r'], ['Opening value', k => F.m(o(k).value), 'r', r => F.m(F.sum(r, k => o(k).value))], ['In qty', k => F.qf(x(k).iq), 'r'], ['In value', k => F.m(x(k).iv), 'r', r => F.m(F.sum(r, k => x(k).iv))], ['Out qty', k => F.qf(x(k).oq), 'r'], ['Out value', k => F.m(x(k).ov), 'r', r => F.m(F.sum(r, k => x(k).ov))], ['Closing qty', k => F.qf(o(k).qty + x(k).iq - x(k).oq), 'r'], ['Closing value', k => F.m(o(k).value + x(k).iv - x(k).ov), 'r', r => F.m(F.sum(r, k => o(k).value + x(k).iv - x(k).ov))]], ks);
