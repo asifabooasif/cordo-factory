@@ -86,6 +86,24 @@
       o.sections[sec] = { je: prev.je, jes: (prev.jes || [prev.je]).concat(je2.id), rows, total: F.sum(rows, r => (r.amt || 0) - (r.adv || 0)), at: new Date().toISOString() };
       t.put('sys_settings', o); t.audit('opening', 'acc_journal', sec, 'correction ' + F.m(Math.abs(net2))); return;
     }
+    /* STOCK CORRECTION (v3.19.3): post only the difference per item. Items already used are never touched,
+       so one line can be changed or removed even after the opening stock has been issued to jobs. */
+    if (sec === 'stock' && prev.je && F.rows('inv_moves').some(m => (m.src || {}).id === 'OB-stock' && !m.void && m.type !== 'cancel')) {
+      const was = {}, now = {}, key = (i, v) => i + '|' + (v || '');
+      F.rows('inv_moves').filter(m => (m.src || {}).id === 'OB-stock' && !m.void && m.type !== 'cancel').forEach(m => { const k = key(m.item, m.variant); was[k] = was[k] || { q: 0, v: 0 }; was[k].q = F.q3(was[k].q + m.qty); was[k].v += m.value; });
+      rows.forEach(r => { if (!r.sku || !(r.qty > 0) || !(r.rate > 0)) throw new Error('Each stock line needs item, quantity and cost'); const [item, variant] = skuOf(r.sku), k = key(item, variant); now[k] = now[k] || { q: 0, v: 0 }; now[k].q = F.q3(now[k].q + r.qty); now[k].v += Math.round(r.qty * r.rate); });
+      const L3 = [], ch = [], src3 = { t: 'opening', id: 'OB-stock', no: 'OB-stock' };
+      new Set(Object.keys(was).concat(Object.keys(now))).forEach(k => { const w = was[k] || { q: 0, v: 0 }, n = now[k] || { q: 0, v: 0 }, dq = F.q3(n.q - w.q), dv = n.v - w.v; if (!dq && !dv) return; const [item, variant] = k.split('|');
+        if (dq > 0) t.in({ date, item, variant, qty: dq, value: dv, type: 'opening', src: src3 });
+        else if (dq < 0) { const have = F.stock(item, variant).qty; if (have + 1e-9 < -dq) throw new Error(F.skuLabel(item, variant) + ': the opening quantity can come down by at most ' + F.qf(Math.max(0, have)) + ' — the rest was already issued or sold. Lower it to ' + F.qf(F.q3(w.q - Math.max(0, have))) + ' or more, or make a return first.'); t._mv({ date, item, variant: variant || '', qty: dq, value: dv, type: 'opening', src: src3, job: '' }); }
+        else t._mv({ date, item, variant: variant || '', qty: 0, value: dv, type: 'opening', src: src3, job: '' });
+        L3.push(dv > 0 ? { a: F.stockAcc(item), dr: dv, it: item } : { a: F.stockAcc(item), cr: -dv, it: item }); ch.push(F.skuLabel(item, variant) + ' ' + (dq ? (dq > 0 ? '+' : '') + F.qf(dq) : '') + ' ' + F.m(dv)); });
+      if (!ch.length) throw new Error('Nothing changed in this step');
+      const net3 = F.sum(L3, l => (l.dr || 0) - (l.cr || 0)); if (net3) L3.push(net3 > 0 ? { a: '3200', cr: net3 } : { a: '3200', dr: -net3});
+      const je3 = L3.length > 1 ? t.post({ date, narr: 'Opening balances — ' + SEC.find(x => x[0] === sec)[1] + ' (correction: ' + ch.slice(0, 6).join(', ') + (ch.length > 6 ? ' …' : '') + ')', src: { t: 'opening', id: 'OB-stock-' + F.uid().slice(-4), no: 'OB-stock' }, lines: L3 }) : null;
+      o.sections[sec] = { je: prev.je, jes: (prev.jes || [prev.je]).concat(je3 ? [je3.id] : []), rows, total: F.sum(rows, r => Math.round(r.qty * r.rate)), at: new Date().toISOString() };
+      t.put('sys_settings', o); t.audit('opening', 'inv_moves', 'stock', 'correction: ' + ch.join(', ')); return;
+    }
     /* take back the previous posting of this section */
     if (prev.je) {
       t.voidJe(prev.je, 'opening re-posted');
