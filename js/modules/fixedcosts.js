@@ -44,6 +44,7 @@
   const activeOn = d => F.rows('prd_jobs').filter(j => j.status === 'open' && j.date <= d && !(j.closed || []).some(([c, r]) => d > c && d < r));
   const dayPlan = d => { const m = d.slice(0, 7), w = F.dayWeight ? F.dayWeight(d) : 1, amt = Math.round(F.dailyFixedRate(m) * w), js = activeOn(d), parts = F.split(amt, js.map(j => Math.max(1, j.pairs || 1))); return { d, w, amt, shares: js.map((j, i) => ({ job: j.id, amount: parts[i], pairs: j.pairs })).filter(x => x.amount > 0) }; };
   const done = d => F.get('prd_absorb', d);
+  F.absorbDayPlan = d => dayPlan(d); F.absorbDone = d => done(d);
 
   F.route('recurring', {
     title: 'Fixed & Recurring Costs', render() {
