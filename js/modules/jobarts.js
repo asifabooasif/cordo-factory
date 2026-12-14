@@ -18,31 +18,58 @@
   const CATS = ['Material', 'Labour', 'Overhead', 'Adjustment'];
   const splitS = (total, w) => { const sw = F.sum(w, x => Math.max(0, x)); if (!sw) return null; return total >= 0 ? F.split(total, w) : F.split(-total, w).map(x => -x); };
 
+  /* cost by article number (all colours share one cost per pair) — default; 'colour' keeps each colour apart */
+  F.costByArticle = () => F.setting('jobCostBy') !== 'colour';
+  const DET0 = () => ({ Material: {}, Labour: {}, Overhead: {}, Adjustment: {} });
+  const addDet = (d, cat, lab, amt) => { if (amt) d[cat][lab] = (d[cat][lab] || 0) + amt; };
+  /* a readable name for each cost line: which material, which operation, which expense */
+  const labelOf = (l, cat, logs) => { const je = l.je || {}, src = je.src || {};
+    if (cat === 'Material') { const it = l.it && F.item(l.it); return it ? (it.code ? it.code + ' ' : '') + (it.name || '') : 'Materials'; }
+    if (String(src.id || '').startsWith('ABS-')) return 'Daily fixed costs (rent, power, salaries…)';
+    const lg = logs[src.id] || logs[je.id]; if (lg) { const o = F.get('mst_operations', lg.op) || {}; return 'Piece work · ' + (o.name || 'operation'); }
+    const org = src.t === 'alloc' ? F.get('acc_journal', src.id) : je, n = String((org && org.narr) || je.narr || cat).split(' — ')[0].replace(/^Job cost allocation of /, '');
+    return n.length > 48 ? n.slice(0, 46) + '…' : n; };
+
   /* pend: { jes: [journal records not saved yet], rels: [release records not saved yet], logs: [piece logs not saved yet] } */
   F.jobArtWip = (jid, pend) => {
     pend = pend || {}; const j = F.job(jid); if (!j) return { arts: [], total: 0 };
-    const A = {}; j.lines.forEach(l => { const it = F.item(l.item) || {}, k = F.key(l.item, l.variant), x = A[k] || (A[k] = { key: k, item: l.item, variant: l.variant || '', it, packs: 0, pairs: 0, Material: 0, Labour: 0, Overhead: 0, Adjustment: 0, rel: 0, relPairs: 0 }); x.packs += l.packs; x.pairs += l.packs * (it.pack || 1); });
-    const arts = Object.values(A), keys = arts.map(a => a.key);
-    const logByJe = {}; F.live('prd_logs').concat(pend.logs || []).forEach(l => { if (l.job === jid) logByJe[l.je] = F.key(l.item, l.variant); });
+    const A = {}; j.lines.forEach(l => { const it = F.item(l.item) || {}, k = F.key(l.item, l.variant), x = A[k] || (A[k] = { key: k, item: l.item, variant: l.variant || '', it, packs: 0, pairs: 0, Material: 0, Labour: 0, Overhead: 0, Adjustment: 0, rel: 0, relPairs: 0, det: DET0() }); x.packs += l.packs; x.pairs += l.packs * (it.pack || 1); });
+    const arts = Object.values(A);
+    const logByJe = {}, logRec = {}; F.live('prd_logs').concat(pend.logs || []).forEach(l => { if (l.job === jid) { logByJe[l.je] = F.key(l.item, l.variant); logRec[l.je] = l; } });
     const lines = F.ledger({ a: '1310', j: jid }).concat((pend.jes || []).flatMap(je => (je.lines || []).filter(l => l.a === '1310' && l.j === jid).map(l => Object.assign({ je }, l))));
-    const shared = {};   // weight-key → {cat → amount}
-    const add = (wk, cat, amt) => { const s = shared[wk] || (shared[wk] = {}); s[cat] = (s[cat] || 0) + amt; };
+    const shared = {};   // weight-key → cat → label → amount
+    const add = (wk, cat, lab, amt) => { const s = shared[wk] || (shared[wk] = {}), c = s[cat] || (s[cat] = {}); c[lab] = (c[lab] || 0) + amt; };
     const relAdj = []; // completion true-ups (and their reversals when a job is re-opened)
     const root = je => { let x = je, n = 0; while (x && x.src && x.src.t === 'void' && n++ < 5) x = F.get('acc_journal', x.src.id) || null; return (x && x.src && x.src.t) || ''; };
     lines.forEach(l => {
       if (l.memo === 'Released') { if (root(l.je) !== 'release') relAdj.push(l); return; }
-      const amt = (l.dr || 0) - (l.cr || 0), cat = CATS.includes(l.memo) ? l.memo : 'Adjustment', src = (l.je && l.je.src) || {};
+      const amt = (l.dr || 0) - (l.cr || 0), cat = CATS.includes(l.memo) ? l.memo : 'Adjustment', src = (l.je && l.je.src) || {}, lab = labelOf(l, cat, logRec);
       const k = l.ja || (src.t === 'alloc' && logByJe[src.id]) || '';
-      if (k && A[k]) A[k][cat] += amt;
-      else if (cat === 'Material' && l.it) add('m:' + l.it, cat, amt);
-      else add('pairs', cat, amt);
+      if (k && A[k]) { A[k][cat] += amt; addDet(A[k].det, cat, lab, amt); }
+      else if (cat === 'Material' && l.it) add('m:' + l.it, cat, lab, amt);
+      else add('pairs', cat, lab, amt);
     });
-    Object.entries(shared).forEach(([wk, cats]) => Object.entries(cats).forEach(([cat, amt]) => { F.jobArtSplit(amt, wk, arts).forEach((p, i) => { arts[i][cat] += p; }); }));
+    Object.entries(shared).forEach(([wk, cats]) => Object.entries(cats).forEach(([cat, labs]) => Object.entries(labs).forEach(([lab, amt]) => { F.jobArtSplit(amt, wk, arts).forEach((p, i) => { arts[i][cat] += p; addDet(arts[i].det, cat, lab, p); }); })));
     F.live('prd_releases').concat(pend.rels || []).filter(r => r.job === jid && r.status !== 'cancelled').forEach(r => r.lines.forEach(l => { const k = F.key(l.item, l.variant); if (A[k]) { A[k].rel += l.value || 0; A[k].relPairs += l.pairs || 0; } }));
     let untag = 0; relAdj.forEach(l => { const v = (l.cr || 0) - (l.dr || 0); if (l.ja && A[l.ja]) A[l.ja].rel += v; else untag += v; });
     if (untag) { const parts = splitS(untag, arts.map(a => a.relPairs)) || splitS(untag, arts.map(a => a.pairs)); parts.forEach((p, i) => { arts[i].rel += p; }); }
-    arts.forEach(a => { a.charged = a.Material + a.Labour + a.Overhead + a.Adjustment; a.wip = a.charged - a.rel; a.perPair = Math.round(a.charged / Math.max(1, a.pairs)); });
-    return { arts, total: F.sum(arts, a => a.wip), charged: F.sum(arts, a => a.charged), pools: shared };
+    arts.forEach(a => { a.charged = a.Material + a.Labour + a.Overhead + a.Adjustment; a.wip = a.charged - a.rel; a.unrel = Math.max(0, a.pairs - a.relPairs); });
+    /* ---- one pool per article number: every colour gets the same cost per pair ---- */
+    const pools = {}; if (F.costByArticle()) {
+      Object.entries(F.by(arts, a => a.item)).forEach(([item, g]) => {
+        const P = { item, it: g[0].it, keys: g.map(a => a.key), pairs: F.sum(g, a => a.pairs), relPairs: F.sum(g, a => a.relPairs), unrel: F.sum(g, a => a.unrel), rel: F.sum(g, a => a.rel), det: DET0() };
+        CATS.forEach(c => { P[c] = F.sum(g, a => a[c]); }); g.forEach(a => CATS.forEach(c => Object.entries(a.det[c]).forEach(([lab, v]) => addDet(P.det, c, lab, v))));
+        P.charged = F.sum(CATS, c => P[c]); P.wip = P.charged - P.rel; pools[item] = P;
+        if (g.length > 1) {
+          CATS.forEach(c => { (splitS(P[c], g.map(a => a.pairs)) || g.map(() => 0)).forEach((v, i) => { g[i][c] = v; }); });
+          const wp = splitS(P.wip, g.map(a => a.unrel)) || splitS(P.wip, g.map(a => a.relPairs)) || splitS(P.wip, g.map(a => a.pairs)) || g.map(() => 0);
+          g.forEach((a, i) => { a.charged = F.sum(CATS, c => a[c]); a.wip = wp[i]; });
+        }
+        g.forEach(a => { a.pool = P; });
+      });
+    }
+    arts.forEach(a => { const P = a.pool; a.perPair = P ? Math.round(P.charged / Math.max(1, P.pairs)) : Math.round(a.charged / Math.max(1, a.pairs)); a.wipPair = P ? (P.unrel ? Math.round(P.wip / P.unrel) : 0) : (a.unrel ? Math.round(a.wip / a.unrel) : 0); });
+    return { arts, total: F.sum(arts, a => a.wip), charged: F.sum(arts, a => a.charged), pools: Object.fromEntries(Object.entries(shared).map(([wk, cats]) => [wk, Object.fromEntries(Object.entries(cats).map(([c, labs]) => [c, F.sum(Object.values(labs), v => v)]))])), byArticle: pools };
   };
   /* how a shared pool is divided over articles: whole-job costs by pairs, a material by each article's BOM use of it */
   const weightsOf = (wk, arts) => { if (wk === 'pairs') return arts.map(a => a.pairs); const mat = wk.slice(2); return arts.map(a => F.sum(((a.it || F.item(a.item) || {}).bom || []).filter(b => b.item === mat), b => b.mode === 'amt' ? (b.amt || 0) : b.qty * (1 + (b.waste || 0) / 100) * 1e5) * a.pairs); };
@@ -58,12 +85,12 @@
     const byK = F.by(lines, l => F.key(l.item, l.variant));
     Object.entries(byK).forEach(([k, ls]) => {
       const a = A[k]; if (!a) throw new Error(F.skuLabel(...k.split('|')) + ' is not an article of ' + j.no);
-      const p = F.sum(ls, l => l.pairs), remain = Math.max(a.pairs - a.relPairs, p), value = Math.round(a.wip * p / remain);
+      const p = F.sum(ls, l => l.pairs), P = a.pool, remain = P ? Math.max(P.unrel, p) : Math.max(a.pairs - a.relPairs, p), value = Math.round((P ? P.wip : a.wip) * p / remain);
       if (value <= 0) throw new Error(F.skuLabel(...k.split('|')) + ' has no cost in work in progress yet. Issue its materials or allocate costs first.');
       F.split(value, ls.map(l => l.pairs)).forEach((v, i) => { ls[i].value = v; });
       ls.forEach(l => { t.in({ date, item: l.item, variant: l.variant, qty: l.packs, value: l.value, type: auto ? 'FG release (auto)' : 'FG release', src, job: j.id }); jl.push({ a: '1320', dr: l.value, it: l.item }); });
       jl.push({ a: '1310', cr: value, j: j.id, ja: k, memo: 'Released' });
-      a.relPairs += p; a.rel += value; a.wip -= value;
+      a.relPairs += p; a.rel += value; a.wip -= value; if (P) { P.wip -= value; P.unrel = Math.max(0, P.unrel - p); P.rel += value; }
     });
     const value = F.sum(lines, l => l.value);
     const je = t.post({ date, narr: 'FG release ' + no + ' — ' + j.no + ' · ' + pairs + ' pairs' + (auto ? ' (from daily production)' : ''), src, lines: jl });
@@ -81,14 +108,19 @@
     F.run('jobc', t => {
       const date = j.lastDate && j.lastDate > F.today() ? j.lastDate : F.today(), cid = F.uid(), src = { t: 'complete', id: cid, no: j.no }, jl = []; if (F.txAbsorbUpTo) F.txAbsorbUpTo(t, date); const W = F.jobArtWip(id, pending(t)), done = W.arts.filter(a => a.relPairs > 0), idle = W.arts.filter(a => !a.relPairs);
       /* WIP of articles never released is shared over released ones by pairs released */
-      const extra = F.sum(idle, a => a.wip), ex = splitS(extra, done.map(a => a.relPairs)) || done.map(() => 0);
-      done.forEach((a, i) => { const amt = a.wip + ex[i]; if (!amt) return; const relPacks = F.sum(F.live('prd_releases').filter(r => r.job === id), r => F.sum(r.lines.filter(l => F.key(l.item, l.variant) === a.key), l => l.packs)), oh = Math.max(0, F.stock(a.item, a.variant).qty), f = Math.min(1, oh / Math.max(1, relPacks)), toStock = Math.round(amt * f), toCos = amt - toStock;
-        if (toStock) { t.revalue({ date, item: a.item, variant: a.variant, value: toStock, type: 'job true-up', src, job: id }); jl.push({ a: '1320', dr: toStock, it: a.item }); } if (toCos) jl.push({ a: '5390', dr: toCos, it: a.item });
-        jl.push({ a: '1310', cr: a.wip, j: id, ja: a.key, memo: 'Released' }); });
-      idle.forEach(a => { if (a.wip) jl.push({ a: '1310', cr: a.wip, j: id, ja: a.key, memo: 'Released' }); });
+      /* by article number: every released pair of an article ends at the same final cost (all its costs ÷ its released pairs) */
+      const ex = done.map(() => 0), base = done.map(a => a.wip); let extra = 0;
+      if (F.costByArticle()) Object.values(F.by(done.map((a, i) => i), i => done[i].item)).forEach(ix => { const P = done[ix[0]].pool; if (!P) return; F.split(P.charged, ix.map(i => done[i].relPairs)).forEach((v, n) => { base[ix[n]] = v - done[ix[n]].rel; }); });
+      idle.forEach(a => { const sib = done.map((d, i) => d.item === a.item ? d.relPairs : 0); if (F.costByArticle() && sib.some(Boolean)) return; const p = a.wip && splitS(a.wip, sib); if (p) p.forEach((v, i) => { ex[i] += v; }); else extra += a.wip; });
+      (splitS(extra, done.map(a => a.relPairs)) || done.map(() => 0)).forEach((v, i) => { ex[i] += v; });
+      const dr = (o, v) => v >= 0 ? Object.assign(o, { dr: v }) : Object.assign(o, { cr: -v }), cr1310 = a => { if (a.wip) jl.push(dr({ a: '1310', j: id, ja: a.key, memo: 'Released' }, -a.wip)); };
+      done.forEach((a, i) => { const amt = base[i] + ex[i]; if (!amt) return cr1310(a); const relPacks = F.sum(F.live('prd_releases').filter(r => r.job === id), r => F.sum(r.lines.filter(l => F.key(l.item, l.variant) === a.key), l => l.packs)), oh = Math.max(0, F.stock(a.item, a.variant).qty), f = Math.min(1, oh / Math.max(1, relPacks)), toStock = Math.round(amt * f), toCos = amt - toStock;
+        if (toStock) { t.revalue({ date, item: a.item, variant: a.variant, value: toStock, type: 'job true-up', src, job: id }); jl.push(dr({ a: '1320', it: a.item }, toStock)); } if (toCos) jl.push(dr({ a: '5390', it: a.item }, toCos));
+        cr1310(a); });
+      idle.forEach(cr1310);
       const je = jl.length ? t.post({ date, narr: 'Job ' + j.no + ' completed — final cost true-up per article', src, lines: jl }) : null;
       t.put('prd_jobs', Object.assign(F.clone(j), { status: 'completed', completed: date, completeJe: je ? je.id : '', completeId: cid }));
-      t.note(`<h3>Completing ${j.no}</h3><table><tr><th>Article</th><th class="r">Pairs released</th><th class="r">Remaining WIP</th><th class="r">Final cost / pair</th></tr>${done.map((a, i) => `<tr><td>${F.esc(F.skuLabel(a.item, a.variant))}</td><td class="r">${a.relPairs}</td><td class="r">${F.m(a.wip + ex[i])}</td><td class="r">${F.m(Math.round((a.rel + a.wip + ex[i]) / a.relPairs))}</td></tr>`).join('')}</table>`);
+      t.note(`<h3>Completing ${j.no}</h3><table><tr><th>Article</th><th class="r">Pairs released</th><th class="r">Final adjustment</th><th class="r">Final cost / pair</th></tr>${done.map((a, i) => `<tr><td>${F.esc(F.skuLabel(a.item, a.variant))}</td><td class="r">${a.relPairs}</td><td class="r">${F.m(base[i] + ex[i])}</td><td class="r">${F.m(Math.round((a.rel + base[i] + ex[i]) / a.relPairs))}</td></tr>`).join('')}</table>`);
       t.audit('complete', 'prd_jobs', j.no, 'true-up ' + F.m(wip));
     }, 'Job completed').then(ok => { if (ok) { F.close(); F.act.jobView(id); } });
   };
@@ -102,4 +134,44 @@
         bomP: (it.bom || []).length ? F.bomCostPair(it) : 0, lab: F.labourPerPair ? F.labourPerPair(a.item, j.date) : 0, stdPair: ((it.bom || []).length ? F.bomCostPair(it) : 0) + (F.labourPerPair ? F.labourPerPair(a.item, j.date) : 0), sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0 }; });
   };
   const ck = F.checks; F.checks = (from, to) => { const out = ck(from, to), bad = F.rows('prd_jobs').filter(j => j.status === 'open' && F.jobArtWip(j.id).total !== F.wipBal(j.id)); out.push({ t: 'Article costs of each job = its WIP', ok: !bad.length, d: bad.length ? bad.map(j => j.no).join(', ') : 'OK', go: 'jobs' }); const fin = F.rows('prd_jobs').filter(j => j.status === 'open' && F.jobReleased(j.id) >= j.pairs); out.push({ t: 'Fully released jobs are completed', ok: !fin.length, warn: true, d: fin.length ? fin.map(j => j.no + ' (WIP ' + F.m(F.wipBal(j.id)) + ')').join(', ') + ' — complete them so the last costs reach the pairs' : 'OK', go: 'jobs' }); return out; };
+
+  /* ---------- per article number (or per colour when set so): cost so far, expected final, breakdown ---------- */
+  F.jobArticleGroups = id => {
+    const j = F.job(id), W = F.jobArtWip(id), logs = F.live('prd_logs').filter(l => l.job === id), byArt = F.costByArticle();
+    const groups = byArt ? Object.values(F.by(W.arts, a => a.item)) : W.arts.map(a => [a]);
+    return groups.map(g => { const a0 = g[0], it = a0.it || {}, P = byArt ? a0.pool : null, pick = c => P ? P[c] : a0[c];
+      const pairs = F.sum(g, a => a.pairs), mat = pick('Material'), labour = pick('Labour'), oh = pick('Overhead'), adj = pick('Adjustment'), charged = mat + labour + oh + adj;
+      const bomP = (it.bom || []).length ? F.bomCostPair(it) : 0, lab = F.labourPerPair ? F.labourPerPair(a0.item, j.date) : 0;
+      const remLab = Math.max(0, lab * pairs - labour), remMat = Math.max(0, bomP * pairs - mat), est = Math.round((charged + remLab + remMat) / Math.max(1, pairs));
+      const keys = new Set(g.map(a => a.key)), lg = logs.filter(l => keys.has(F.key(l.item, l.variant)));
+      const det = P ? P.det : a0.det;
+      return { id: byArt ? id + '|' + a0.item : id + '|' + a0.key, item: a0.item, it, g, colours: g.map(a => ({ va: F.variant(a.variant) || {}, pairs: a.pairs, relPairs: a.relPairs, packs: a.packs })),
+        pairs, packs: F.sum(g, a => a.packs), relPairs: F.sum(g, a => a.relPairs), rel: F.sum(g, a => a.rel), wip: F.sum(g, a => a.wip), mat, labour, oh: oh + adj, adj, charged, perPair: Math.round(charged / Math.max(1, pairs)),
+        bomP, lab, stdPair: bomP + lab, remLab, remMat, est, sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0, piece: F.sum(lg, l => l.amount), logs: lg, det, wipPair: a0.wipPair };
+    });
+  };
+  const colourChips = r => r.colours.map(c => `<span class="sm" style="white-space:nowrap">${c.va.color ? '<i class="cdot" style="background:' + F.colorCss(c.va.color) + '"></i>' + F.esc(c.va.color) : 'no colour'} ${c.pairs}</span>`).join(' · ');
+  F.jobArtTable = (id, open) => { const R = F.jobArticleGroups(id), byArt = F.costByArticle();
+    return `<div class="pbar"><span class="muted sm">${byArt ? 'Costed by <b>article number</b> — every colour of an article has the same cost per pair.' : 'Costed by <b>colour</b> — each colour keeps its own cost.'}</span><button class="btn sm" data-act="jaCostBy">${byArt ? 'Cost each colour apart' : 'Cost by article number'}</button></div>`
+      + F.table([['Article', r => `<b>${F.esc(r.it.code || '')}</b> ${F.esc(r.it.name || '')}<br><small>${colourChips(r)}</small><br><small class="muted">${F.esc(r.it.sub || '')}</small>`], ['Pairs', r => r.pairs, 'r', rs => F.sum(rs, r => r.pairs)], ['Released', r => r.relPairs + (r.rel ? `<br><small class="muted">${F.m(r.rel)}</small>` : ''), 'r', rs => F.sum(rs, r => r.relPairs)],
+        ['Material', r => F.m(r.mat), 'r', rs => F.m(F.sum(rs, r => r.mat))], ['Labour', r => F.m(r.labour), 'r', rs => F.m(F.sum(rs, r => r.labour))], ['Overheads', r => F.m(r.oh), 'r', rs => F.m(F.sum(rs, r => r.oh))], ['Total so far', r => `<b>${F.m(r.charged)}</b>`, 'r', rs => F.m(F.sum(rs, r => r.charged))],
+        ['Cost / pair so far', r => `<b>${F.m(r.perPair)}</b>`, 'r'], ['Expected final / pair', r => `<b>${F.m(r.est)}</b>` + (r.remLab + r.remMat ? `<br><small class="muted">+${F.m(Math.round((r.remLab + r.remMat) / Math.max(1, r.pairs)))} still to come</small>` : ''), 'r'], ['Standard / pair', r => r.stdPair ? F.m(r.stdPair) : '—', 'r'],
+        ['Sell / pair', r => r.sellPair ? F.m(r.sellPair) : '—', 'r'], ['Margin / pair', r => r.sellPair ? `<span class="${r.sellPair < r.est ? 'bad' : 'good'}">${F.m(r.sellPair - r.est)}</span> <small>${F.pct(r.sellPair - r.est, r.sellPair)}</small>` : '', 'r'],
+        ['', r => `<button class="btn sm" data-act="jaBreak" data-id="${r.id}">Breakdown</button>`]], R, { filter: false })
+      + `<p class="muted sm"><b>Cost / pair so far</b> = everything charged to the article until now ÷ its planned pairs. <b>Expected final</b> adds the labour of operations not done yet (process rates) and BOM materials not issued yet${open ? ', plus the daily fixed costs of the coming days' : ''}. Releases use the same article cost; at <b>Complete job</b> anything left is added to the released pairs.</p>`; };
+  F.act.jaCostBy = () => { if (!F.ask(F.costByArticle() ? 'Cost each colour apart?\n\nColours that had more work so far will show a higher cost per pair.' : 'Cost by article number?\n\nAll colours of an article share one cost per pair (recommended).')) return; F.run('jacb', t => { t.put('sys_settings', Object.assign(F.clone(F.get('sys_settings', 'main') || { id: 'main' }), { jobCostBy: F.costByArticle() ? 'colour' : 'article' })); t.audit('settings', 'sys_settings', 'jobCostBy', ''); }, 'Saved').then(() => F.render()); };
+  F.act.jaBreak = rid => { const [jid] = rid.split('|'), j = F.job(jid), r = F.jobArticleGroups(jid).find(x => x.id === rid); if (!r) return;
+    const pp = v => F.m(Math.round(v / Math.max(1, r.pairs))), sec = (title, cat, col) => { const e = Object.entries(r.det[cat] || {}).filter(x => x[1]).sort((a, b) => b[1] - a[1]), tot = F.sum(e, x => x[1]); if (!e.length && cat !== 'Material' && cat !== 'Labour') return '';
+      return `<tr class="grp"><td colspan="3" style="color:${col}"><b>${title}</b></td></tr>` + (e.length ? e.map(([lab, v]) => `<tr><td>${F.esc(lab)}${cat === 'Labour' && /^Piece work · /.test(lab) ? ` <small class="muted">${F.qf(F.sum(r.logs.filter(l => ((F.get('mst_operations', l.op) || {}).name) === lab.slice(13)), l => l.pairs))} pair-ops</small>` : ''}</td><td class="r">${F.m(v)}</td><td class="r">${pp(v)}</td></tr>`).join('') : '<tr><td class="muted">nothing yet</td><td></td><td></td></tr>') + `<tr class="sub"><td>${title} total</td><td class="r">${F.m(tot)}</td><td class="r"><b>${pp(tot)}</b></td></tr>`; };
+    const body = `<p><b>${F.esc(r.it.code || '')}</b> ${F.esc(r.it.name || '')} · ${F.esc(j.no)} · <b>${r.pairs}</b> planned pairs (${colourChips(r)}) · released ${r.relPairs}</p>
+      <table class="tbl"><tr><th>Cost so far (${F.fd(F.today())})</th><th class="r">Amount</th><th class="r">Per pair</th></tr>${sec('Materials', 'Material', '#5b8def')}${sec('Labour', 'Labour', '#f59f00')}${sec('Overheads', 'Overhead', '#7048e8')}${sec('Adjustments', 'Adjustment', '#868e96')}
+      <tr class="grp"><td><b>Total so far</b></td><td class="r"><b>${F.m(r.charged)}</b></td><td class="r"><b>${F.m(r.perPair)}</b></td></tr>
+      <tr><td>+ Labour still to do (operations not done yet, at process rates)</td><td class="r">${F.m(r.remLab)}</td><td class="r">${pp(r.remLab)}</td></tr>
+      <tr><td>+ Materials still to issue (BOM)</td><td class="r">${F.m(r.remMat)}</td><td class="r">${pp(r.remMat)}</td></tr>
+      <tr class="grp"><td><b>Expected final cost</b>${j.status === 'open' ? ' <small class="muted">+ daily fixed costs of the coming days</small>' : ''}</td><td class="r"><b>${F.m(r.charged + r.remLab + r.remMat)}</b></td><td class="r"><b>${F.m(r.est)}</b></td></tr>
+      ${r.stdPair ? `<tr><td>Standard (BOM ${F.m(r.bomP)} + labour ${F.m(r.lab)})</td><td></td><td class="r">${F.m(r.stdPair)}</td></tr>` : ''}${r.sellPair ? `<tr><td>Selling price</td><td></td><td class="r">${F.m(r.sellPair)}</td></tr><tr><td><b>Margin on expected cost</b></td><td></td><td class="r"><b class="${r.sellPair < r.est ? 'bad' : 'good'}">${F.m(r.sellPair - r.est)}</b> <small>${F.pct(r.sellPair - r.est, r.sellPair)}</small></td></tr>` : ''}
+      <tr class="grp"><td>Released to stock</td><td class="r">${F.m(r.rel)}</td><td class="r">${r.relPairs} prs</td></tr><tr><td>Still in the job</td><td class="r">${F.m(r.wip)}</td><td class="r">${r.wipPair ? F.m(r.wipPair) + ' / pair not released' : ''}</td></tr></table>
+      <p class="muted sm">${F.costByArticle() ? 'All colours of this article share these costs by pairs, so every colour has the same cost per pair. ' : ''}Per pair = amount ÷ ${r.pairs} planned pairs.</p>`;
+    F.modal('Cost breakdown — ' + (r.it.code || r.it.name || ''), body, `<button class="btn" data-act="jaBreakPrint" data-id="${rid}">Print</button><button class="btn p" data-act="close">Close</button>`, 'lg'); };
+  F.act.jaBreakPrint = rid => { const m = F.$('mw'), b = m && m.querySelector('.mb, .modal-body') || m; F.print('COST BREAKDOWN', b ? b.innerHTML : ''); };
 })(window.F);
