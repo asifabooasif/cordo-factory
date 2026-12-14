@@ -1,0 +1,147 @@
+/* ============================================================================
+   OPERATIONS PLUS (v3.19)
+   ---------------------------------------------------------------------------
+   1. ONE-GO OPERATIONS — an operation can do in one go what other operations
+      do in parts.  Example F0133 flat:
+          Top making      10.00 / pair   ┐ the split way (two workers)
+          Bottom making   12.00 / pair   ┘
+          Flat complete   22.00 / pair   → "does in one go: Top + Bottom" (one worker)
+      A pair is finished when every REQUIRED operation is done, where a one-go
+      operation counts for each operation it covers:
+          finished = min( top + complete , bottom + complete )
+      Any mix of the two ways on the same job is counted correctly.
+   2. Daily production is checked against the job's planned pairs.
+   3. 📅 Production by day — what was made on a day, pairs finished that day,
+      confirm the day, release ready packs to finished-goods stock.
+   4. Data organiser — categories, operation order, restored production
+      without its wage entry, articles without a process … found and fixed.
+   ============================================================================ */
+(F => {
+  const today = F.today, op = id => F.get('mst_operations', id) || {}, OPS = () => F.rows('mst_operations').sort((a, b) => (a.seq || 0) - (b.seq || 0) || String(a.name).localeCompare(String(b.name)));
+  const LIVE = l => !['cancelled', 'void'].includes(l.status);
+
+  /* ---------------- 1. one-go operations ---------------- */
+  F.opCovers = id => (op(id).covers || []).filter(c => c !== id && F.get('mst_operations', c));
+  /* split an article's process into what must be done and the one-go alternatives */
+  F.procParts = (itemId, date) => { const proc = F.processOf(itemId, date), ids = proc.map(x => x.op), cov = id => F.opCovers(id).filter(c => ids.includes(c)), combo = ids.filter(id => cov(id).length);
+    let req = ids.filter(id => !combo.includes(id)); if (!req.length) req = combo.slice();
+    return { proc, ids, req, combo, cov }; };
+  F.doneOf = (P, m, opId) => (m[opId] || 0) + F.sum(P.combo.filter(c => c !== opId && P.cov(c).includes(opId)), c => m[c] || 0);
+  F.finishFromMap = (itemId, m, date) => { const P = F.procParts(itemId, date); return P.req.length ? Math.min(...P.req.map(o => F.doneOf(P, m, o))) : 0; };
+  /* labour per pair = the split way (the one-go rate is an alternative, not an extra) */
+  const lpp0 = F.labourPerPair; F.labourPerPair = (itemId, date) => { try { const P = F.procParts(itemId, date); return F.sum(P.proc.filter(x => P.req.includes(x.op)), x => x.rate); } catch (e) { return lpp0(itemId, date); } };
+  F.labourOfList = list => { const ids = list.map(x => x.op), combo = ids.filter(id => F.opCovers(id).some(c => ids.includes(c))); let req = list.filter(x => !combo.includes(x.op)); if (!req.length) req = list; return F.sum(req, x => x.rate); };
+
+  /* operation pairs of one job / article / colour, optionally up to a date */
+  F.opPairsTo = (jobId, itemId, variant, to, extra) => { const m = {}; F.live('prd_logs').concat(extra || []).filter(l => l.job === jobId && l.item === itemId && (!to || l.date <= to) && (variant == null || (l.variant || F.soleVariant(jobId, itemId)) === variant)).forEach(l => { m[l.op] = (m[l.op] || 0) + (l.pairs || 0); }); return m; };
+  F.jobFinishedPairs = (j, itemId, variant, extra, to) => F.finishFromMap(itemId, F.opPairsTo(j.id, itemId, variant, to, extra), to);
+  F.jobPlanned = (j, itemId, variant) => { const it = F.item(itemId) || {}; return F.sum((j.lines || []).filter(l => l.item === itemId && (variant == null || (l.variant || '') === (variant || '') || (!variant && (j.lines || []).filter(x => x.item === itemId).length === 1))), l => (l.pairs != null && !l.packs ? l.pairs : (l.packs || 0) * (it.pack || 1))); };
+  F.isFinishOp = l => { try { const P = F.procParts(l.item, l.date), last = P.req[P.req.length - 1]; return l.op === last || P.cov(l.op).includes(last); } catch (e) { return false; } };
+
+  /* operation editor: order, name, rate, and "does in one go" */
+  F.act.opEdit = id => {
+    const o = id ? F.get('mst_operations', id) : { seq: (Math.max(0, ...F.rows('mst_operations').map(x => x.seq || 0)) + 1), rates: {} }, others = OPS().filter(x => x.id !== id && !F.opCovers(x.id).length);
+    F.modal(id ? 'Edit operation' : 'New operation', `<div class="row3">${F.fld('No. (order)', F.inp('op_seq', o.seq, { type: 'number' }))}${F.fld('Operation *', F.inp('op_name', o.name, { ph: 'e.g. Flat top making' }))}${F.fld('Default rate per pair (Rs)', F.inp('op_rate', o.rate ? F.dc(o.rate) : '', { type: 'number', step: '0.01' }))}</div>
+      <h3 style="margin-top:10px">Does in one go (optional)</h3><p class="muted sm">Tick the operations this one replaces when ONE worker does the whole job. Example: "Flat complete making" does <i>Top making</i> + <i>Bottom making</i> in one go. Link all of them to the category or article: pairs are finished either way — or with a mix of both — and are never counted twice.</p>
+      <div class="chips" style="flex-wrap:wrap">${others.length ? others.map(x => `<label class="chip"><input type="checkbox" class="opcov" value="${x.id}" ${(o.covers || []).includes(x.id) ? 'checked' : ''}> ${x.seq ? x.seq + '. ' : ''}${F.esc(x.name)}</label>`).join('') : '<span class="muted sm">Add the part operations first.</span>'}</div>`,
+      `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="opSave" data-id="${id || ''}">Save</button>`, 'md');
+  };
+  F.act.opSave = id => { const name = F.val('op_name').trim(); if (!name) return F.toast('Name required', 'err');
+    if (F.rows('mst_operations').some(x => x.id !== id && String(x.name).trim().toLowerCase() === name.toLowerCase())) return F.toast('An operation called "' + name + '" already exists', 'err');
+    const covers = F.$$('.opcov:checked').map(x => x.value); if (id && covers.length && F.rows('mst_operations').some(x => (x.covers || []).includes(id))) return F.toast(name + ' is itself done in one go by another operation — an operation cannot both replace and be replaced', 'err');
+    F.run('op', t => { t.put('mst_operations', Object.assign(id ? F.clone(F.get('mst_operations', id)) : { rates: {}, catRates: {}, from: '' }, { name, seq: parseInt(F.val('op_seq')) || 0, rate: F.c(F.val('op_rate')), covers })); }).then(ok => { if (ok) { F.close(); F.render(); } }); };
+  /* order: move up / down and renumber 1, 2, 3 … */
+  F.act.opMove = v => { const [id, d] = v.split('|'), L = OPS(), i = L.findIndex(x => x.id === id), j = i + +d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; F.run('opord', t => L.forEach((x, k) => { if ((x.seq || 0) !== k + 1) t.put('mst_operations', Object.assign(F.clone(x), { seq: k + 1 })); }), 'Order changed').then(() => F.render()); };
+  F.act.opRenum = () => F.run('opren', t => { let n = 0; OPS().forEach((x, k) => { if ((x.seq || 0) !== k + 1) { n++; t.put('mst_operations', Object.assign(F.clone(x), { seq: k + 1 })); } }); if (!n) throw new Error('Already numbered 1 – ' + OPS().length); t.audit('renumber', 'mst_operations', n + ' operations', ''); }, 'Operations numbered 1, 2, 3 …').then(() => F.render());
+
+  /* ---------------- 2. daily production checked against the job ---------------- */
+  const logSave0 = F.act.logSave;
+  F.act.logSave = () => { try { const rows = (F.G.pl && F.G.pl.rows || []).filter(r => r.pairs > 0 && r.job && r.sku && r.op), date = F.val('pl_d'), extra = rows.map(r => { const [item, variant] = r.sku.split('|'); return { job: r.job, item, variant: variant || '', op: r.op, pairs: r.pairs, date }; }), keys = [...new Set(extra.map(x => x.job + '|' + x.item + '|' + x.variant))], over = [];
+      keys.forEach(k => { const [jid, item, variant] = k.split('|'), j = F.job(jid); if (!j) return; const plan = F.jobPlanned(j, item, variant); if (!plan) return; const m = F.opPairsTo(jid, item, variant, null, extra), P = F.procParts(item, date);
+        P.req.forEach(o => { const d = F.doneOf(P, m, o); if (d > plan) over.push(`${F.skuLabel(item, variant)} · ${j.no}: ${op(o).name} would be ${d} of ${plan} planned pairs${P.combo.some(c => P.cov(c).includes(o)) ? ' (counting one-go work)' : ''}`); }); });
+      if (over.length && !F.ask('More than the job needs:\n\n' + over.join('\n') + '\n\nIf a pair was entered twice (e.g. as "complete" and again as "top"), correct the lines. Post anyway?')) return; } catch (e) { console.warn('plan check', e); }
+    return logSave0(); };
+
+  /* ---------------- 3. production by day: confirm & release ---------------- */
+  const chk = () => (F.get('sys_settings', 'prodcheck') || { id: 'prodcheck', days: {} });
+  F.prodDay = d => { const logs = F.live('prd_logs').filter(l => l.date === d), keys = [...new Set(logs.map(l => l.job + '|' + l.item + '|' + (l.variant || '')))];
+    return keys.map(k => { const [jid, item, variant] = k.split('|'), j = F.job(jid) || { id: jid, no: '?', lines: [] }, it = F.item(item) || {}, ls = logs.filter(l => l.job === jid && l.item === item && (l.variant || '') === variant);
+      const v = variant || F.soleVariant(jid, item), finTo = F.jobFinishedPairs(j, item, v, null, d), finPrev = F.jobFinishedPairs(j, item, v, null, F.addDays(d, -1)), plan = F.jobPlanned(j, item, v);
+      const rel = F.sum(F.live('prd_releases').filter(r => r.job === jid), r => F.sum((r.lines || []).filter(x => x.item === item && (x.variant || '') === (v || '')), x => x.pairs || 0)), pack = it.pack || 1, ready = Math.max(0, finTo - rel);
+      return { j, item, variant: v, it, ls, ops: F.by(ls, l => l.op), finToday: finTo - finPrev, finTo, plan, rel, ready, packs: Math.floor(ready / pack), pack, open: j.status === 'open' }; })
+      .sort((a, b) => String(a.j.no).localeCompare(String(b.j.no)) || String(a.it.code).localeCompare(String(b.it.code))); };
+  F.route('proddays', {
+    title: 'Production by day', render() {
+      const s = F.st('proddays'); if (!s.d) s.d = today(); const d = s.d, R = F.prodDay(d), c = chk().days[d], logs = F.live('prd_logs').filter(l => l.date === d), ops = OPS().filter(o => logs.some(l => l.op === o.id));
+      let h = F.head('Production by day — confirm & release', `<button class="btn p edit" data-act="logNew">+ Daily production</button>`, 'What every worker did on the day, how many pairs got FINISHED that day (their whole process done — one-go work counted), and what is ready to go to finished-goods stock.') + `<div class="pbar"><button class="btn sm" data-act="pdGo" data-id="-1">◀ Previous day</button><input type="date" value="${d}" data-on="pdD" style="width:auto"><button class="btn sm" data-act="pdGo" data-id="1">Next day ▶</button><button class="btn sm" data-act="pdGo" data-id="0">Today</button><b>${F.fd(d)}</b></div>`;
+      h += `<div class="kpis">${F.kpi('Entries', logs.length)}${F.kpi('Pair-operations', F.sum(logs, l => l.pairs))}${F.kpi('Pairs finished this day', F.sum(R, r => r.finToday), '', '')}${F.kpi('Piece wages', F.rs(F.sum(logs, l => l.amount)))}${F.kpi('Ready to release', F.sum(R.filter(r => r.open), r => r.packs) + ' packs', F.sum(R.filter(r => r.open), r => r.packs * r.pack) + ' pairs', F.sum(R.filter(r => r.open), r => r.packs) ? 'warn' : '')}</div>`;
+      if (!logs.length) return h + F.empty('No production entered for ' + F.fd(d) + '.', '<button class="btn p" data-act="logNew">+ Daily production</button>');
+      h += `<div class="tw"><table><tr><th>Job</th><th>Article / colour</th>${ops.map(o => `<th class="r">${F.esc(o.name)}${F.opCovers(o.id).length ? ' <small title="does in one go">⇄</small>' : ''}</th>`).join('')}<th class="r">Finished this day</th><th class="r">Finished to date / planned</th><th class="r">Released</th><th class="r">Ready</th></tr>`
+        + R.map(r => `<tr><td><a href="#" data-act="jobView" data-id="${r.j.id}">${F.esc(r.j.no)}</a></td><td>${F.esc(F.skuLabel(r.item, r.variant))}</td>${ops.map(o => `<td class="r">${F.sum(r.ops[o.id] || [], l => l.pairs) || ''}</td>`).join('')}<td class="r"><b>${r.finToday}</b></td><td class="r">${r.finTo} / ${r.plan || '?'}${r.plan && r.finTo > r.plan ? ' <span class="bad">over</span>' : ''}</td><td class="r">${r.rel}</td><td class="r ${r.packs ? 'good' : ''}">${r.ready ? r.ready + ' prs' : ''}${r.packs ? '<br><b>' + r.packs + ' packs</b>' : ''}</td></tr>`).join('') + '</table></div>';
+      h += `<h3 style="margin-top:12px">Who did what</h3>` + F.table([['Worker', l => F.esc(F.ename(l.emp))], ['Job', l => F.esc((F.job(l.job) || {}).no || '')], ['Article', l => F.esc(F.skuLabel(l.item, l.variant))], ['Operation', l => F.esc(op(l.op).name || '?')], ['Pairs', l => l.pairs, 'r'], ['Rate', l => F.m(l.rate), 'r'], ['Wage', l => F.m(l.amount), 'r', ls => F.m(F.sum(ls, l => l.amount))]], logs.slice().sort((a, b) => F.ename(a.emp).localeCompare(F.ename(b.emp))), { filter: false });
+      const rel = R.filter(r => r.open && r.packs);
+      h += `<div class="pa" style="margin-top:12px">${rel.length ? `<button class="btn p edit" data-act="pdRelease">📦 Release ${F.sum(rel, r => r.packs)} packs (${F.sum(rel, r => r.packs * r.pack)} pairs) to finished-goods stock, dated ${F.fd(d)}</button>` : ''}${c ? `<span class="note g">✔ Day confirmed by ${F.esc(c.by || '')} ${c.at ? F.fdt ? F.fdt(c.at) : c.at.slice(0, 16).replace('T', ' ') : ''} — ${c.pairs} pair-operations, ${c.fin} pairs finished</span> <button class="btn sm" data-act="pdConfirm">Confirm again</button>` : `<button class="btn edit" data-act="pdConfirm">✔ Confirm this day's production</button>`}</div>`
+        + (c && (c.pairs !== F.sum(logs, l => l.pairs) || c.n !== logs.length) ? '<p class="bad sm">Production of this day changed after it was confirmed — check and confirm again.</p>' : '')
+        + '<p class="muted sm">"Finished" counts a pair once its whole article process is done — either by the part operations or by a one-go operation (⇄), or a mix. Only whole packs are released; the rest waits for the next day.</p>';
+      return h;
+    }
+  });
+  F.on.pdD = t => { F.st('proddays').d = t.value || today(); F.render(); };
+  F.act.pdGo = n => { const s = F.st('proddays'); s.d = +n ? F.addDays(s.d || today(), +n) : today(); F.render(); };
+  F.act.pdConfirm = () => { const d = F.st('proddays').d || today(), logs = F.live('prd_logs').filter(l => l.date === d), R = F.prodDay(d);
+    F.run('pdc', t => { const c = F.clone(chk()); c.days = c.days || {}; c.days[d] = { by: (F.user && (F.user.email || F.user.name)) || '', at: new Date().toISOString(), n: logs.length, pairs: F.sum(logs, l => l.pairs), fin: F.sum(R, r => r.finToday) }; t.put('sys_settings', c); t.audit('confirm', 'prd_logs', F.fd(d), c.days[d].pairs + ' pair-ops'); }, 'Production of ' + F.fd(d) + ' confirmed').then(() => F.render()); };
+  F.act.pdRelease = () => { const d = F.st('proddays').d || today(), R = F.prodDay(d).filter(r => r.open && r.packs), byJob = F.by(R, r => r.j.id);
+    if (!F.ask('Release to finished-goods stock, dated ' + F.fd(d) + ':\n\n' + R.map(r => `${r.j.no} · ${F.skuLabel(r.item, r.variant)}: ${r.packs} packs (${r.packs * r.pack} pairs)`).join('\n'))) return;
+    F.run('pdrel', t => { Object.keys(byJob).forEach(jid => { const j = F.job(jid); F.txRelease(t, j, d, byJob[jid].map(r => ({ item: r.item, variant: r.variant, packs: r.packs, pairs: r.packs * r.pack })), true); }); }, 'Released to finished goods').then(() => F.render()); };
+
+  /* ---------------- 4. data organiser ---------------- */
+  F.fgCatsAll = () => [...new Set((F.setting('fgCats') || []).concat(F.rows('mst_items').filter(i => i.cat === F.FG && i.sub).map(i => String(i.sub).trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  F.dataIssues = () => { const I = [], add = x => I.push(Object.assign({ area: 'data' }, x)), set = F.setting('fgCats') || [], FG = F.rows('mst_items').filter(i => i.cat === F.FG);
+    const missCat = [...new Set(FG.map(i => String(i.sub || '').trim()).filter(c => c && !set.includes(c)))];
+    if (missCat.length) add({ key: 'dt-cats', sev: 'warn', t: missCat.length + ' article categor' + (missCat.length > 1 ? 'ies are' : 'y is') + ' used on articles but not in the category list', what: 'They do not appear when you make a new article. Fix adds them to Settings → Finished-good categories.', list: missCat, fix: 'dataFixCats', go: 'settings' });
+    const noCat = FG.filter(i => !i.sub && i.active !== false); if (noCat.length) add({ key: 'dt-nocat', sev: 'warn', t: noCat.length + ' article' + (noCat.length > 1 ? 's have' : ' has') + ' no category', what: 'Without a category the article has no process, so daily production cannot be entered for it. Open the article and choose its category.', list: noCat.map(i => i.code + ' ' + (i.name || '')), go: 'items' });
+    const p = (F.get('sys_settings', 'process') || {}).cur; if (p) { const noProc = F.fgCatsAll().filter(c => !(p.cats[c] || []).length && FG.some(i => i.sub === c && i.active !== false)); if (noProc.length) add({ key: 'dt-noproc', sev: 'warn', t: noProc.length + ' categor' + (noProc.length > 1 ? 'ies have' : 'y has') + ' no operations linked', what: 'Articles of these categories cannot get daily production. Link their operations in Operations & Processes.', list: noProc.map(c => c + ' (' + FG.filter(i => i.sub === c).length + ' articles)'), go: 'operations' }); }
+    const O = OPS(), seqs = O.map(o => o.seq || 0), badSeq = O.some((o, k) => (o.seq || 0) !== k + 1); if (O.length && badSeq) add({ key: 'dt-opseq', sev: 'info', t: 'Operation numbers are not 1, 2, 3 …', what: 'Some operations share a number or have none (' + seqs.join(', ') + '). Fix numbers them 1 – ' + O.length + ' in their current order.', fix: 'dataFixOps', go: 'operations' });
+    const dupOp = Object.values(F.by(O, o => String(o.name).trim().toLowerCase())).filter(x => x.length > 1); if (dupOp.length) add({ key: 'dt-opdup', sev: 'warn', t: dupOp.length + ' operation name' + (dupOp.length > 1 ? 's are' : ' is') + ' entered twice', what: 'Rename or stop using one of each pair (Operations & Processes → Operation list).', list: dupOp.map(x => x[0].name + ' × ' + x.length), go: 'operations' });
+    const J = new Set(F.rows('acc_journal').map(j => j.id)), noJe = F.live('prd_logs').filter(l => l.amount > 0 && (!l.je || !J.has(l.je)));
+    if (noJe.length) add({ key: 'dt-logje', sev: 'err', t: noJe.length + ' daily production entr' + (noJe.length > 1 ? 'ies have' : 'y has') + ' no wage entry in the books (' + F.m(F.sum(noJe, l => l.amount)) + ')', what: 'Usually production restored from a backup without its journal: the piece wage is not owed to the worker in the books and the job is not charged. Fix posts the wage (Dr piece wages / Cr piece wages payable to the worker) and charges the job, on the production date.', list: noJe.slice(0, 25).map(l => `${l.no || ''} ${F.fd(l.date)} · ${F.ename(l.emp)} · ${F.skuLabel(l.item, l.variant)} · ${l.pairs} prs · ${F.m(l.amount)}`), fix: 'dataFixLogs', go: 'prodlog' });
+    const badRef = F.live('prd_logs').filter(l => !F.emp(l.emp) || !F.item(l.item) || !F.job(l.job) || !F.get('mst_operations', l.op)); if (badRef.length) add({ key: 'dt-logref', sev: 'err', t: badRef.length + ' daily production entr' + (badRef.length > 1 ? 'ies point' : 'y points') + ' to a missing worker, article, job or operation', what: 'Restore the missing record from the same backup, or cancel these entries.', list: badRef.slice(0, 25).map(l => `${l.no || ''} ${F.fd(l.date)} — ${!F.emp(l.emp) ? 'worker ' : ''}${!F.item(l.item) ? 'article ' : ''}${!F.job(l.job) ? 'job ' : ''}${!F.get('mst_operations', l.op) ? 'operation ' : ''}missing`), go: 'prodlog' });
+    const notIn = F.live('prd_logs').filter(l => F.item(l.item) && F.get('mst_operations', l.op) && !F.routingOf(l.item, l.date).includes(l.op)); if (notIn.length) add({ key: 'dt-logproc', sev: 'warn', t: notIn.length + ' production entr' + (notIn.length > 1 ? 'ies are for operations' : 'y is for an operation') + ' not in the article\'s process', what: 'They are paid but never count towards finished pairs. Link the operation to the category / article (Operations & Processes).', list: [...new Set(notIn.map(l => (F.item(l.item) || {}).code + ' — ' + op(l.op).name))].slice(0, 25), go: 'operations' });
+    const dupE = Object.values(F.by(F.rows('mst_employees').filter(e => e.active !== false), e => String(e.name || '').trim().toLowerCase())).filter(x => x.length > 1); if (dupE.length) add({ key: 'dt-empdup', sev: 'warn', t: dupE.length + ' worker name' + (dupE.length > 1 ? 's are' : ' is') + ' in the list twice', what: 'Often after a restore. Keep one, set the other inactive (Employees), so attendance and pay go to one record.', list: dupE.map(x => x[0].name + ' × ' + x.length), go: 'employees' });
+    const unc = Object.keys(F.by(F.live('prd_logs').filter(l => l.date < today() && l.date >= F.addDays(today(), -30)), l => l.date)).filter(d => !chk().days[d]).sort(); if (unc.length) add({ key: 'dt-pdconf', sev: 'info', t: unc.length + ' production day' + (unc.length > 1 ? 's are' : ' is') + ' not confirmed', what: 'Open Production by day, check the pairs and confirm.', list: unc.map(F.fd), go: 'proddays' });
+    return I; };
+  F.act.dataFixCats = () => F.run('fixcats', t => { const s = F.clone(F.get('sys_settings', 'main') || { id: 'main' }); s.fgCats = F.fgCatsAll(); t.put('sys_settings', s); t.audit('fix', 'sys_settings', 'fgCats', s.fgCats.join(', ')); }, 'Categories organised').then(() => F.render());
+  F.act.dataFixOps = () => F.act.opRenum();
+  F.act.dataFixLogs = () => { const J = new Set(F.rows('acc_journal').map(j => j.id)), L = F.live('prd_logs').filter(l => l.amount > 0 && (!l.je || !J.has(l.je)) && F.emp(l.emp) && F.job(l.job));
+    if (!L.length) return F.toast('Nothing to fix (entries with a missing worker or job must be fixed first)', 'err');
+    if (!F.ask('Post the missing wage entries for ' + L.length + ' production entries (' + F.m(F.sum(L, l => l.amount)) + ')?\n\nEach on its own date: Dr 5110 piece wages / Cr 2210 payable to the worker, charged to its job.')) return;
+    F.run('fixlogs', t => { L.forEach(l => { const src = { t: 'piece', id: l.id, no: l.no || 'PL' }; const je = t.post({ date: l.date, narr: 'Piece work ' + (l.no || '') + ' — ' + F.ename(l.emp) + ' · ' + op(l.op).name + ' ' + l.pairs + ' prs ' + ((F.item(l.item) || {}).code || '') + ' · ' + F.job(l.job).no + ' (restored)', src, lines: [{ a: '5110', dr: l.amount, e: l.emp }, { a: '2210', cr: l.amount, e: l.emp }] });
+      try { F.txAllocate(t, je, [{ job: l.job, art: F.key(l.item, l.variant), w: 1 }]); } catch (e) { } t.put('prd_logs', Object.assign(F.clone(l), { je: je.id })); }); t.audit('fix', 'prd_logs', L.length + ' entries', 'wage entries posted'); }, 'Wage entries posted').then(() => F.render()); };
+  const scan3 = F.brainScan; F.brainScan = function () { const R = scan3.apply(this, arguments); try { const D = F.dataIssues(); D.forEach(x => R.issues.push(x)); [['dt-cats', 'Every article category is in the category list'], ['dt-logje', 'Every production entry has its wage in the books'], ['dt-opseq', 'Operations are numbered 1, 2, 3 …']].filter(([k]) => !D.some(x => x.key === k)).forEach(([, t]) => R.passed.push(t)); const o = { err: 0, warn: 1, info: 2 }; R.issues.sort((a, b) => o[a.sev] - o[b.sev]); F.S._brain = R.issues; F.S._brainN = R.issues.filter(x => x.sev !== 'info').length; } catch (e) { console.warn('data organiser', e); } return R; };
+  /* after any restore / import: organise at once, then show what is left */
+  F.afterRestore = async () => { try { const miss = F.fgCatsAll().filter(c => !(F.setting('fgCats') || []).includes(c)); if (miss.length) { const s = F.clone(F.get('sys_settings', 'main') || { id: 'main' }); s.fgCats = F.fgCatsAll(); await F.db.importOps([{ col: 'sys_settings', rec: s }]); F.toast(miss.length + ' article categories added to the list: ' + miss.join(', '), 'ok'); } const D = F.dataIssues().filter(x => x.sev !== 'info'); if (D.length) F.toast(D.length + ' thing' + (D.length > 1 ? 's' : '') + ' to organise after the restore — see the Accounting Brain', 'warn'); } catch (e) { console.warn(e); } };
+})(window.F);
+
+/* ============================================================================
+   💎 NET WORTH (v3.19) — what the business owns minus what it owes, as at a date,
+   how it moved month by month, and why it moved (profit vs capital / drawings).
+   Read straight from the ledger, so it always equals the Balance Sheet.
+   ============================================================================ */
+(F => {
+  const balsTo = to => { const m = {}; F.lines().forEach(l => { if (l.date <= to) m[l.a] = (m[l.a] || 0) + (l.dr || 0) - (l.cr || 0); }); return m; };
+  F.netWorthAt = to => { const m = balsTo(to), A = [], L = []; F.rows('acc_accounts').forEach(a => { const d = m[a.code] || 0; if (!d) return; if (a.type === 'asset') A.push([a, d]); if (a.type === 'liability') L.push([a, -d]); }); const ta = F.sum(A, x => x[1]), tl = F.sum(L, x => x[1]); return { A, L, ta, tl, nw: ta - tl }; };
+  const profit = (from, to) => -F.sum(F.lines().filter(l => l.date >= from && l.date <= to && (F.acct(l.a) || {}).type && ['income', 'expense'].includes(F.acct(l.a).type)), l => (l.dr || 0) - (l.cr || 0));
+  F.addReport('networth', 'Financial statements', 'Net worth — what the business owns minus what it owes', (from, to) => {
+    const N = F.netWorthAt(to), N0 = F.netWorthAt(F.addDays(from, -1)), pr = profit(from, to), other = N.nw - N0.nw - pr, m = F.m;
+    const grp = (xs, sign) => { const g = F.by(xs, x => x[0].grp || 'Other'); return Object.keys(g).map(k => `<tr class="sub"><td colspan="2"><b>${F.esc(k)}</b></td><td class="r">${m(F.sum(g[k], x => x[1]))}</td></tr>` + g[k].sort((a, b) => a[0].code.localeCompare(b[0].code)).map(([a, v]) => `<tr><td style="padding-left:18px">${a.code}</td><td>${F.esc(a.name)}</td><td class="r">${m(v)}</td></tr>`).join('')).join(''); };
+    const months = []; for (let d = F.monthEnd(F.addDays(F.monthStart(to), -335)); d <= F.monthEnd(to); d = F.monthEnd(F.addDays(d, 1))) { months.push(d > to ? to : d); if (d >= to) break; }
+    const trend = months.map(d => { const x = F.netWorthAt(d); return { d, ta: x.ta, tl: x.tl, nw: x.nw }; }).filter(x => x.ta || x.tl), mx = Math.max(1, ...trend.map(x => Math.abs(x.nw)));
+    return `<div class="kpis">${F.kpi('Owns (assets)', F.rs(N.ta))}${F.kpi('Owes (liabilities)', F.rs(N.tl))}${F.kpi('Net worth ' + F.fd(to), F.rs(N.nw), '', N.nw < 0 ? 'bad' : 'good')}${F.kpi('Change since ' + F.fd(F.addDays(from, -1)), (N.nw - N0.nw >= 0 ? '+' : '') + F.rs(N.nw - N0.nw), '', N.nw - N0.nw < 0 ? 'bad' : '')}</div>
+      <div class="cols"><div><h3>What the business owns</h3><table>${grp(N.A)}<tr class="grp"><td colspan="2">Total assets</td><td class="r">${m(N.ta)}</td></tr></table>
+        <h3 style="margin-top:12px">What the business owes</h3><table>${grp(N.L)}<tr class="grp"><td colspan="2">Total liabilities</td><td class="r">${m(N.tl)}</td></tr></table>
+        <table style="margin-top:8px"><tr class="grp"><td>NET WORTH = assets − liabilities</td><td class="r">${m(N.nw)}</td></tr></table></div>
+      <div><h3>Why it moved (${F.fd(from)} – ${F.fd(to)})</h3><table><tr><td>Net worth on ${F.fd(F.addDays(from, -1))}</td><td class="r">${m(N0.nw)}</td></tr><tr><td>+ Profit / − loss of the period</td><td class="r">${m(pr)}</td></tr><tr><td>+ Capital put in / − drawings & opening entries</td><td class="r">${m(other)}</td></tr><tr class="grp"><td>Net worth on ${F.fd(to)}</td><td class="r">${m(N.nw)}</td></tr></table>
+        <h3 style="margin-top:12px">Month by month</h3><table><tr><th>Month end</th><th class="r">Owns</th><th class="r">Owes</th><th class="r">Net worth</th><th></th></tr>${trend.map(x => `<tr><td>${F.fd(x.d)}</td><td class="r">${m(x.ta)}</td><td class="r">${m(x.tl)}</td><td class="r"><b>${m(x.nw)}</b></td><td style="width:120px"><div class="bar"><i style="width:${Math.abs(x.nw) / mx * 100}%;${x.nw < 0 ? 'background:#c33' : ''}"></i></div></td></tr>`).join('')}</table>
+        <p class="muted sm">Net worth equals the equity on the Balance Sheet (capital + retained profit + this year's profit − drawings). Stock is at cost, fixed assets after depreciation, cheques in hand at face value.</p></div></div>`;
+  }, 'Assets − liabilities as at the date, month-by-month trend, and what changed it');
+})(window.F);

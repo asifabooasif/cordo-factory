@@ -129,6 +129,12 @@
     LX = out; LXv = F.dver(); return out;
   };
   /* filter: {a, p, e, j, from, to, accs:[...]} */
+  /* clean view: an entry and its exact cancellation (void reversal) inside the same list net to zero — hide both.
+     Balances are unchanged; the pairs stay in the books and in the journal. */
+  F.cleanLines = ls => { const ids = new Set(ls.map(l => l.je.id)), pair = new Set(); ls.forEach(l => { const s = l.je.src || {}; if (s.t === 'void' && s.id && ids.has(s.id)) { pair.add(l.je.id); pair.add(s.id); } }); return { lines: ls.filter(l => !pair.has(l.je.id)), hidden: ls.filter(l => pair.has(l.je.id)).length, pairs: pair.size / 2 }; };
+  F.showVoid = () => { try { return localStorage.getItem('cordo_showvoid') === '1'; } catch (e) { return false; } };
+  F.act.voidToggle = () => { try { localStorage.setItem('cordo_showvoid', F.showVoid() ? '0' : '1'); } catch (e) { } F.render(); };
+  F.voidBar = c => c.hidden ? `<p class="muted sm" style="margin:4px 0">${F.showVoid() ? 'Showing' : 'Hiding'} ${c.pairs} cancelled entr${c.pairs === 1 ? 'y' : 'ies'} and ${c.pairs === 1 ? 'its' : 'their'} reversal${c.pairs === 1 ? '' : 's'} (re-posted opening balances, cancelled documents — they cancel each other, balances are the same) · <a href="#" data-act="voidToggle">${F.showVoid() ? 'hide them' : 'show them'}</a></p>` : '';
   F.ledger = f => F.lines().filter(l => (!f.a || l.a === f.a) && (!f.accs || f.accs.includes(l.a)) && (!f.p || l.p === f.p) && (!f.e || l.e === f.e) && (!f.j || l.j === f.j) && (!f.from || l.date >= f.from) && (!f.to || l.date <= f.to));
   /* balance in the account's natural direction (assets/expenses: Dr - Cr) */
   F.bal = (a, f) => { const ac = F.acct(a), r = F.ledger(Object.assign({}, f || {}, { a })); const d = F.sum(r, l => l.dr - l.cr); return !ac || F.debitNature(ac) ? d : -d; };

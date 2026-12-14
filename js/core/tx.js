@@ -38,7 +38,7 @@
       const vs = F.rows('mst_variants').filter(v => v.item === i.id && v.active !== false).sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
       const base = { item: i.id, name: i.name, cat: i.cat, grp, unit: fg ? 'Pack' : i.unit, pack: i.pack || 0 };
       if (!vs.length) out.push(Object.assign({}, base, { variant: '', code: i.code, barcode: i.barcode || '', color: '', label: i.code + ' — ' + i.name }));
-      else vs.forEach(v => out.push(Object.assign({}, base, { variant: v.id, code: v.sku, barcode: v.barcode || '', color: v.color || '', label: v.sku + ' — ' + i.name + (v.color ? ' (' + v.color + ')' : '') })));
+      else vs.forEach(v => { const sk = v.sku || (i.code + (v.color ? '-' + v.color : '')); out.push(Object.assign({}, base, { variant: v.id, code: sk, barcode: v.barcode || '', color: v.color || '', label: sk + ' — ' + i.name + (v.color ? ' (' + v.color + ')' : '') })); });
     });
     return out;
   };
