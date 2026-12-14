@@ -121,7 +121,7 @@
   F.jobFinishedInJob = jid => F.sum(F.jobFlow(jid), x => x.inJob);
 
   /* release screen for finished pairs (after daily production, or any time) */
-  F.act.fgAsk = jids => { const js = (jids && jids.length ? jids.map(F.job) : F.rows('prd_jobs').filter(j => j.status === 'open')).filter(Boolean);
+  F.act.fgAsk = jids => { if (typeof jids === 'string') jids = jids.split(',').filter(Boolean); if (jids && !Array.isArray(jids)) jids = null; const js = (jids && jids.length ? jids.map(F.job) : F.rows('prd_jobs').filter(j => j.status === 'open')).filter(Boolean);
     const rows = []; js.forEach(j => F.jobFlow(j.id).forEach(x => { if (x.inJob > 0) rows.push({ j, x }); }));
     if (!rows.length) return F.toast('No finished pairs waiting in any job', 'ok');
     F.S._fga = rows;
