@@ -255,3 +255,13 @@ table.cc td,table.cc th{padding:4px 8px}
 .card.brain{border-left:5px solid var(--bd)}.card.brain.err{border-left-color:var(--er,#dc2626)}.card.brain.warn{border-left-color:var(--wa,#d97706)}.card.brain.info{border-left-color:var(--p,#6d28d9)}
 .card.brain details ul{margin:6px 0 0;padding-left:18px}.card.brain li{margin:2px 0}
 .docbar{flex-wrap:wrap;gap:6px;align-items:center}.docbar select,.docbar input[type=search]{width:auto;flex:0 0 auto}
+/* ⋯ row action menus (v3.21) */
+td.kbc{width:1%;white-space:nowrap;text-align:right}
+.kb{position:relative;display:inline-block}
+.kbt{border:1px solid var(--line,#ddd);background:var(--card,#fff);border-radius:8px;width:34px;height:28px;font-size:18px;line-height:1;cursor:pointer;color:inherit;padding:0}
+.kbt:hover,.kb.o .kbt{background:var(--soft,#f1f0f8)}
+.km{display:none;position:fixed;z-index:9000;min-width:170px;background:var(--card,#fff);border:1px solid var(--line,#ddd);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px}
+.kb.o .km{display:block}
+.km>button,.km>a{display:block;width:100%;text-align:left;margin:0;border:0;background:none;padding:8px 12px;border-radius:6px;font:inherit;color:inherit;cursor:pointer;text-decoration:none;box-shadow:none;height:auto}
+.km>button:hover,.km>a:hover{background:var(--soft,#f1f0f8)}
+.km>.kd{color:#c0392b}
