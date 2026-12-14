@@ -38,7 +38,8 @@
     const p = at(date), it = F.item(itemId) || {}, c = it.sub || 'Other', a = p.arts[itemId] || {}, skip = a.skip || [];
     const base = (p.cats[c] || []).filter(x => !skip.includes(x.op)).map(x => ({ op: x.op, rate: (a.rates || {})[x.op] != null ? a.rates[x.op] : x.rate, src: (a.rates || {})[x.op] != null ? 'article' : c, catRate: x.rate }));
     const extra = (a.extra || []).map(x => ({ op: x.op, rate: x.rate, src: 'extra work', catRate: null }));
-    return base.concat(extra).sort((x, y) => (op(x.op).seq || 0) - (op(y.op).seq || 0));
+    const real = x => { const o = F.get('mst_operations', x.op); return o && o.active !== false && o.name; };
+    return base.concat(extra).filter(real).filter((x, i, L) => L.findIndex(y => y.op === x.op) === i).sort((x, y) => (op(x.op).seq || 0) - (op(y.op).seq || 0));
   };
   F.routingOf = (itemId, date) => F.processOf(itemId, date).map(x => x.op);
   F.opRateInfo = (opId, itemId, date) => { const x = F.processOf(itemId, date || today()).find(y => y.op === opId); return x ? { rate: x.rate, src: x.src } : { rate: 0, src: 'not in process' }; };

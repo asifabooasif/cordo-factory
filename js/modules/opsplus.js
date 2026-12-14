@@ -244,3 +244,32 @@
     } catch (e) { console.warn('version guard', e); } busy = false; };
   setTimeout(check, 6000); setInterval(check, 120000);
 })(window.F);
+
+/* ============================================================================
+   🔒 PRODUCTION GUARDS (v3.19.7)
+   · an article / colour must be in the job it is entered against — refused, not warned
+   · articles carrying "extra work" copied from an old routing list, and categories
+     with every operation linked, are found and cleared (with permission)
+   ============================================================================ */
+(F => {
+  const op = id => F.get('mst_operations', id) || {};
+  F.inJob = (jobId, sku) => { const j = F.job(jobId); if (!j || !sku) return false; const [item, variant] = String(sku).split('|'); return (j.lines || []).some(l => l.item === item && (!l.variant || !variant || l.variant === variant)); };
+  const save1 = F.act.logSave;
+  F.act.logSave = () => { const rows = (F.G.pl && F.G.pl.rows || []).filter(r => r.emp || r.pairs || r.sku || r.op), bad = [];
+    rows.forEach((r, i) => { if (r.job && r.sku && !F.inJob(r.job, r.sku)) bad.push(`Line ${i + 1}: ${F.skuLabel(...r.sku.split('|'))} is not in ${(F.job(r.job) || {}).no || 'the job'}`); if (r.sku && r.op && !F.routingOf(r.sku.split('|')[0], F.val('pl_d')).includes(r.op)) bad.push(`Line ${i + 1}: ${op(r.op).name || 'that operation'} is not in the process of ${F.skuLabel(...r.sku.split('|'))}`); });
+    if (bad.length) { F.toast(bad.slice(0, 4).join(' · ') + (bad.length > 4 ? ' …' : '') + ' — fix these lines (choose an article of the job, or the right job).', 'err'); return; }
+    return save1(); };
+
+  const main = () => F.rows('mst_operations').filter(o => !o.parent && o.active !== false);
+  const extraIssues = () => { const P = F.get('sys_settings', 'process'); if (!P) return { arts: [], cats: [] }; const M = main().map(o => o.id);
+    const arts = Object.entries(P.cur.arts || {}).filter(([id, a]) => F.item(id) && (a.extra || []).length >= 2).map(([id, a]) => ({ id, code: F.item(id).code, n: a.extra.length, names: a.extra.map(x => op(x.op).name || '(deleted)') }));
+    const cats = M.length >= 4 ? Object.entries(P.cur.cats || {}).filter(([c, L]) => M.every(id => (L || []).some(x => x.op === id))).map(([c]) => c) : [];
+    return { arts, cats }; };
+  F.act.dataFixExtra = () => { const X = extraIssues(); if (!X.arts.length && !X.cats.length) return F.toast('Nothing to clear', 'ok');
+    if (!F.ask('Clear these operation links?\n\n' + (X.arts.length ? 'Extra work on ' + X.arts.length + ' article(s): ' + X.arts.slice(0, 12).map(a => a.code).join(', ') + (X.arts.length > 12 ? ' …' : '') + '\n' : '') + (X.cats.length ? 'ALL operations linked to: ' + X.cats.join(', ') + '\n' : '') + '\nAfterwards each article shows only the operations of its category. Link the right operations again where needed (Operations & Processes). Past production is not changed.')) return;
+    F.run('fixextra', t => { const d = F.clone(F.get('sys_settings', 'process')); X.arts.forEach(a => { d.cur.arts[a.id].extra = []; }); X.cats.forEach(c => { d.cur.cats[c] = []; }); t.put('sys_settings', d); t.audit('fix', 'sys_settings', 'process', 'cleared extra work on ' + X.arts.length + ' articles' + (X.cats.length ? ', all-operations links on ' + X.cats.join(', ') : '')); }, 'Operation links cleaned').then(() => F.render()); };
+  const di0 = F.dataIssues; F.dataIssues = () => { const I = di0(), X = extraIssues();
+    if (X.arts.length) I.push({ area: 'data', key: 'dt-extra', sev: 'warn', t: X.arts.length + ' article' + (X.arts.length > 1 ? 's carry' : ' carries') + ' extra operations on top of their category', what: 'Usually copied from an old routing list when processes were first set up — that is why daily production shows operations you did not link. Fix clears this extra work so each article shows only its category\'s operations.', list: X.arts.slice(0, 25).map(a => a.code + ': ' + a.names.join(', ')), fix: 'dataFixExtra', go: 'operations' });
+    if (X.cats.length) I.push({ area: 'data', key: 'dt-catall', sev: 'warn', t: 'Every operation is linked to ' + X.cats.length + ' categor' + (X.cats.length > 1 ? 'ies' : 'y'), what: 'A category rarely needs every operation — this is the old automatic setup. Fix clears them; then link the right operations.', list: X.cats, fix: 'dataFixExtra', go: 'operations' });
+    return I; };
+})(window.F);
