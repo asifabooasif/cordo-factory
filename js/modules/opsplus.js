@@ -17,7 +17,7 @@
       without its wage entry, articles without a process … found and fixed.
    ============================================================================ */
 (F => {
-  const today = F.today, op = id => F.get('mst_operations', id) || {}, OPS = () => F.rows('mst_operations').sort((a, b) => (a.seq || 0) - (b.seq || 0) || String(a.name).localeCompare(String(b.name)));
+  const today = F.today, op = id => F.get('mst_operations', id) || {}, OPS = () => F.rows('mst_operations').filter(o => !o.parent).sort((a, b) => (a.seq || 0) - (b.seq || 0) || String(a.name).localeCompare(String(b.name)));
   const LIVE = l => !['cancelled', 'void'].includes(l.status);
 
   /* ---------------- 1. one-go operations ---------------- */
@@ -144,4 +144,62 @@
         <h3 style="margin-top:12px">Month by month</h3><table><tr><th>Month end</th><th class="r">Owns</th><th class="r">Owes</th><th class="r">Net worth</th><th></th></tr>${trend.map(x => `<tr><td>${F.fd(x.d)}</td><td class="r">${m(x.ta)}</td><td class="r">${m(x.tl)}</td><td class="r"><b>${m(x.nw)}</b></td><td style="width:120px"><div class="bar"><i style="width:${Math.abs(x.nw) / mx * 100}%;${x.nw < 0 ? 'background:#c33' : ''}"></i></div></td></tr>`).join('')}</table>
         <p class="muted sm">Net worth equals the equity on the Balance Sheet (capital + retained profit + this year's profit − drawings). Stock is at cost, fixed assets after depreciation, cheques in hand at face value.</p></div></div>`;
   }, 'Assets − liabilities as at the date, month-by-month trend, and what changed it');
+})(window.F);
+
+/* ============================================================================
+   🧩 OPERATION PARTS (v3.19.1)
+   A main operation (PU FINAL MAKING) can be split into parts (TOP, BOTTOM, or any
+   name) with their own rates. Wherever the main operation is linked, its parts
+   come with it automatically. In daily production:
+       PU FINAL MAKING          → pairs fully made by one worker
+       PU FINAL MAKING › TOP    → half made — waits for BOTTOM
+   finished = min over parts of (part + main). Half-made pairs are shown until
+   the missing part is entered.
+   ============================================================================ */
+(F => {
+  const op = id => F.get('mst_operations', id) || {}, today = F.today;
+  F.opParts = id => F.rows('mst_operations').filter(p => p.parent === id && p.active !== false).sort((a, b) => (a.pseq || 0) - (b.pseq || 0));
+  /* the process of an article includes the parts of every linked main operation, right after it */
+  const po0 = F.processOf;
+  F.processOf = (itemId, date) => { const L = po0(itemId, date), ids = L.map(x => x.op), out = [];
+    L.forEach(x => { if (op(x.op).parent) return; out.push(x); F.opParts(x.op).forEach(p => { if (!ids.includes(p.id)) out.push({ op: p.id, rate: p.rate || 0, src: 'part', catRate: null, parent: x.op }); }); });
+    L.filter(x => op(x.op).parent && !out.some(y => y.op === x.op)).forEach(x => out.push(x)); return out; };
+  /* a main operation with parts covers its parts */
+  const cov0 = F.opCovers; F.opCovers = id => { const ps = F.opParts(id).map(p => p.id); return ps.length ? ps.concat(cov0(id).filter(c => !ps.includes(c))) : cov0(id); };
+
+  /* editor: main operation + its parts */
+  const edit0 = F.act.opEdit;
+  F.act.opEdit = id => { const o = id ? op(id) : null; if (o && o.parent) return F.act.opEdit(o.parent); edit0(id);
+    F.S._parts = id ? F.opParts(id).map(p => ({ id: p.id, n: p.partName || p.name, r: p.rate ? F.dc(p.rate) : '' })) : [];
+    const box = document.createElement('div'); box.innerHTML = `<h3 style="margin-top:12px">🧩 Parts — when the work is split between workers</h3><p class="muted sm">Example: PU FINAL MAKING split into <b>TOP</b> and <b>BOTTOM</b>. In daily production choose the main operation when one worker makes the whole pair, or a part when it is split. A pair is finished when every part is done (or the main operation). Pairs with only some parts done show as <b>half made</b>.</p><div id="op_parts"></div><button class="btn sm" data-act="opPartAdd">+ Add part</button>`;
+    const body = F.$('op_name').closest('.mb'), anchor = body.querySelector('h3'); body.insertBefore(box, anchor || null); if (anchor) anchor.textContent = 'Or: does other operations in one go (optional)'; drawParts(); };
+  const drawParts = () => { const el = F.$('op_parts'); if (!el) return; el.innerHTML = F.S._parts.length ? `<table><tr><th>Part name</th><th class="r">Rate / pair (Rs)</th><th></th></tr>${F.S._parts.map((p, i) => `<tr><td><input class="opp_n" data-i="${i}" value="${F.esc(p.n)}" placeholder="e.g. TOP"></td><td><input class="opp_r r" data-i="${i}" type="number" step="0.01" value="${p.r}" style="width:110px"></td><td><button class="x" data-act="opPartRm" data-id="${i}">✕</button></td></tr>`).join('')}<tr><td class="muted sm">Parts total</td><td class="r"><b id="opp_tot"></b></td><td></td></tr></table>` : '<p class="muted sm">No parts — this operation is always done whole.</p>';
+    F.$$('.opp_n,.opp_r').forEach(x => x.addEventListener('input', () => { const p = F.S._parts[+x.dataset.i]; if (x.classList.contains('opp_n')) p.n = x.value; else p.r = x.value; tot(); })); tot(); };
+  const tot = () => { const t = F.$('opp_tot'); if (t) t.textContent = F.m(F.sum(F.S._parts, p => F.c(p.r || 0))); };
+  F.act.opPartAdd = () => { F.S._parts.push({ n: F.S._parts.length ? '' : 'TOP', r: '' }); if (F.S._parts.length === 1) F.S._parts.push({ n: 'BOTTOM', r: '' }); drawParts(); };
+  F.act.opPartRm = i => { F.S._parts.splice(+i, 1); drawParts(); };
+  F.act.opSave = id => {
+    const name = F.val('op_name').trim(); if (!name) return F.toast('Name required', 'err');
+    if (F.rows('mst_operations').some(x => x.id !== id && !x.parent && String(x.name).trim().toLowerCase() === name.toLowerCase())) return F.toast('An operation called "' + name + '" already exists', 'err');
+    const parts = (F.S._parts || []).map(p => ({ id: p.id, n: String(p.n || '').trim(), r: F.c(p.r || 0) })).filter(p => p.n || p.id);
+    if (parts.some(p => !p.n)) return F.toast('Every part needs a name', 'err'); if (parts.length === 1) return F.toast('A split needs at least two parts (e.g. TOP and BOTTOM) — or remove the part', 'err');
+    if (new Set(parts.map(p => p.n.toLowerCase())).size < parts.length) return F.toast('Two parts have the same name', 'err'); if (parts.some(p => !p.r)) return F.toast('Enter the rate of every part', 'err');
+    const covers = F.$$('.opcov:checked').map(x => x.value);
+    F.run('op', t => { const mid = id || F.uid(), old = id ? F.clone(op(id)) : { rates: {}, catRates: {}, from: '' };
+      t.put('mst_operations', Object.assign(old, { id: mid, name, seq: parseInt(F.val('op_seq')) || 0, rate: F.c(F.val('op_rate')), covers }));
+      const keep = []; parts.forEach((p, k) => { const pid = p.id || F.uid(); keep.push(pid); t.put('mst_operations', Object.assign(p.id ? F.clone(op(p.id)) : { rates: {}, catRates: {}, from: '' }, { id: pid, parent: mid, partName: p.n, name: name + ' › ' + p.n, rate: p.r, pseq: k + 1, seq: parseInt(F.val('op_seq')) || 0, active: true })); });
+      F.rows('mst_operations').filter(p => p.parent === mid && !keep.includes(p.id) && p.active !== false).forEach(p => { if (F.rows('prd_logs').some(l => l.op === p.id)) t.put('mst_operations', Object.assign(F.clone(p), { active: false })); else t.del('mst_operations', p.id); });
+      t.audit('op', 'mst_operations', name, parts.length ? 'parts: ' + parts.map(p => p.n + ' ' + F.m(p.r)).join(' + ') : '');
+    }).then(ok => { if (ok) { F.close(); F.render(); } }); };
+
+  /* half made: parts done but the pair not finished yet */
+  F.halfMade = (jobId, itemId, variant, to) => { const m = F.opPairsTo(jobId, itemId, variant, to), out = [];
+    F.processOf(itemId, to).filter(x => !op(x.op).parent && F.opParts(x.op).length).forEach(x => { const ps = F.opParts(x.op), d = ps.map(p => (m[p.id] || 0) + (m[x.op] || 0)), fin = Math.min(...d), mx = Math.max(...d);
+      if (mx > fin) out.push({ main: x.op, pairs: mx - fin, done: ps.filter((p, k) => d[k] === mx).map(p => p.partName || p.name), missing: ps.filter((p, k) => d[k] < mx).map((p, k) => ({ n: p.partName || p.name, short: mx - d[ps.indexOf(p)] })) }); });
+    return out; };
+  const pd0 = F.prodDay; F.prodDay = d => pd0(d).map(r => Object.assign(r, { half: F.halfMade(r.j.id, r.item, r.variant, d) }));
+  const r0 = F.routes.proddays.render; F.routes.proddays.render = () => { let h = r0(); const d = F.st('proddays').d || today(), R = F.prodDay(d), H = R.filter(r => r.half.length);
+    if (!H.length) return h;
+    const tbl = `<div class="card warn" style="margin:10px 0"><h3>🧩 Half made — waiting for the other part (as at end of ${F.fd(d)})</h3><table><tr><th>Job</th><th>Article / colour</th><th>Operation</th><th class="r">Pairs</th><th>Done</th><th>Still to do</th></tr>${H.map(r => r.half.map(x => `<tr><td>${F.esc(r.j.no)}</td><td>${F.esc(F.skuLabel(r.item, r.variant))}</td><td>${F.esc(op(x.main).name)}</td><td class="r"><b>${x.pairs}</b></td><td class="good">${x.done.map(F.esc).join(' + ')}</td><td class="bad">${x.missing.map(m => F.esc(m.n) + ' ' + m.short + ' prs').join(', ')}</td></tr>`).join('')).join('')}</table></div>`;
+    return h.replace('<h3 style="margin-top:12px">Who did what</h3>', tbl + '<h3 style="margin-top:12px">Who did what</h3>'); };
 })(window.F);
