@@ -301,3 +301,33 @@
     if (unused.length) I.push({ area: 'data', key: 'dt-vers', sev: 'warn', t: 'Older process versions hide your current operation links for earlier dates', what: 'Dates before ' + F.fd(d.from) + ' use an older version of the processes, and no production was entered in those dates yet. Back-dated daily production then shows the old operations. Fix makes the current processes apply to every date.', list: unused.map(v => (v.from ? F.fd(v.from) : 'start') + ' – ' + F.fd(v.until)), fix: 'dataFixVers', go: 'operations' });
     return I; };
 })(window.F);
+
+/* ============================================================================
+   💰 RATES THAT NEVER GO STALE (v3.20.0)
+   1 · a main operation with parts is priced as the SUM of its parts everywhere
+       (whole pair by one worker = TOP + BOTTOM + … , never an old copied rate)
+   2 · editing an operation's rate offers to update every category that uses it
+   3 · the Brain lists categories whose rate differs from the operation's rate
+   ============================================================================ */
+(F => {
+  const op = id => F.get('mst_operations', id) || {};
+  F.partsSum = id => F.sum(F.opParts(id), p => p.rate || 0);
+  const po1 = F.processOf;
+  F.processOf = (itemId, date) => po1(itemId, date).map(x => { const ps = op(x.op).parent ? [] : F.opParts(x.op); return ps.length ? Object.assign({}, x, { rate: F.partsSum(x.op), src: 'sum of parts' }) : (op(x.op).parent ? Object.assign({}, x, { src: 'part' }) : x); });
+  /* the rate source shown in daily production */
+  const items0 = F.procOpItems; F.procOpItems = sku => { if (!sku) return []; const i = sku.split('|')[0]; return F.processOf(i, F.val('pl_d') || F.today()).map(x => ({ v: x.op, l: op(x.op).name, s: F.m(x.rate) + (x.src === 'sum of parts' ? ' · whole pair' : x.src === 'part' ? ' · part' : x.src === 'extra work' ? ' · extra' : x.src === 'article' ? ' · article rate' : '') })); };
+  /* categories / articles whose stored rate differs from the operation's own rate (operations without parts) */
+  F.rateDiffs = () => { const P = F.get('sys_settings', 'process'), out = []; if (!P) return out;
+    Object.entries(P.cur.cats || {}).forEach(([c, L]) => (L || []).forEach(x => { const o = op(x.op); if (!o.id || o.parent || F.opParts(o.id).length || !o.rate) return; if ((x.rate || 0) !== o.rate) out.push({ c, op: o.id, was: x.rate || 0, now: o.rate }); }));
+    return out; };
+  F.act.dataFixRates = only => { const D = F.rateDiffs().filter(d => !only || d.op === only); if (!D.length) return F.toast('All category rates match their operations', 'ok');
+    if (!F.ask('Use the operation rate in these categories?\n\n' + D.map(d => `${d.c} · ${op(d.op).name}: ${F.m(d.was)} → ${F.m(d.now)}`).join('\n') + '\n\nNew daily production uses the new rate. Production already posted keeps its wages.')) return;
+    return F.run('fixrates', t => { const d = F.clone(F.get('sys_settings', 'process')); D.forEach(x => (d.cur.cats[x.c] || []).forEach(e => { if (e.op === x.op) e.rate = x.now; })); t.put('sys_settings', d); t.audit('rate', 'sys_settings', 'process', D.map(x => x.c + ' ' + op(x.op).name + ' ' + F.m(x.was) + '→' + F.m(x.now)).join(', ')); }, 'Category rates updated').then(() => F.render()); };
+  /* after saving an operation: if its rate changed and categories use another rate, offer to update them */
+  const save2 = F.act.opSave;
+  F.act.opSave = id => { const before = id ? (op(id).rate || 0) : null; const r = save2(id);
+    Promise.resolve(r).then(() => setTimeout(() => { const o = id ? op(id) : F.rows('mst_operations').filter(x => !x.parent).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0]; if (!o || !o.id || F.opParts(o.id).length) return; if (before !== null && before === o.rate) return; if (F.rateDiffs().some(d => d.op === o.id)) F.act.dataFixRates(o.id); }, 400)); return r; };
+  const di3 = F.dataIssues; F.dataIssues = () => { const I = di3(), D = F.rateDiffs();
+    if (D.length) I.push({ area: 'data', key: 'dt-rates', sev: 'warn', t: D.length + ' categor' + (D.length > 1 ? 'y rates differ' : 'y rate differs') + ' from the operation\'s own rate', what: 'Each category keeps the rate copied when the operation was linked, so editing the operation did not reach it. Daily production uses the category rate. Fix uses the operation rate (or change it per category in Operations & Processes if the difference is on purpose).', list: D.map(d => `${d.c} · ${op(d.op).name}: category ${F.m(d.was)}, operation ${F.m(d.now)}`), fix: 'dataFixRates', go: 'operations' });
+    return I; };
+})(window.F);
