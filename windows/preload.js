@@ -2,7 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('erpDesk', {
   onCmd: cb => ipcRenderer.on('desk:cmd', (e, c, a) => cb(c, a)),
   saveBackup: p => ipcRenderer.invoke('desk:backup', p),
-  info: () => ipcRenderer.invoke('desk:info')
+  info: () => ipcRenderer.invoke('desk:info'),
+  update: () => ipcRenderer.invoke('desk:update')
 });
 contextBridge.exposeInMainWorld('erpLocal', {
   info: fid => ipcRenderer.invoke('local:info', fid),

@@ -225,3 +225,22 @@
       t.audit(used.length ? 'hide' : 'delete', 'mst_operations', o.name, inCats.length ? 'unlinked from ' + inCats.join(', ') : '');
     }, used.length ? o.name + ' hidden and unlinked' : o.name + ' deleted').then(ok => { if (ok) { F.close(); F.render(); } }); };
 })(window.F);
+
+/* ============================================================================
+   🛡 VERSION GUARD (v3.19.4) — every computer records the newest CORDO version
+   used on this company's data. A computer running an OLDER version shows a red
+   bar with "Update now", so no device silently works with old code on new data.
+   ============================================================================ */
+(F => {
+  const cmp = (a, b) => { const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
+  F.verCmp = cmp; let busy = false;
+  const bar = (max) => { let el = document.getElementById('verbar'); if (!max) { if (el) el.remove(); return; } if (!el) { el = document.createElement('div'); el.id = 'verbar'; el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9999;background:#b3261e;color:#fff;padding:8px 14px;font:600 13px system-ui;display:flex;gap:12px;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.3)'; document.body.appendChild(el); }
+    el.innerHTML = `⚠ This computer runs CORDO ${F.esc(F.ver)} — CORDO ${F.esc(max)} is already used on this company's data. Update before entering more, so both computers work the same way. <button id="verbtn" style="background:#fff;color:#b3261e;border:0;border-radius:6px;padding:5px 12px;font-weight:700;cursor:pointer">Update now</button>`;
+    document.getElementById('verbtn').onclick = async () => { if (window.erpDesk && window.erpDesk.update) { window.erpDesk.update(); return; } try { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.update(); } catch (e) { } setTimeout(() => location.reload(), 1500); }; };
+  const check = async () => { if (busy || !F.ver || !F.get) return; const d = F.get('sys_settings', 'appver'); if (!F.rows('sys_settings').length) return; busy = true;
+    try { const max = (d && d.max) || '0';
+      if (cmp(F.ver, max) > 0 && (!F.colWritable || F.colWritable('sys_settings'))) { F.S._secSkip = true; try { await F.db.commit([{ col: 'sys_settings', rec: Object.assign(d ? F.clone(d) : { id: 'appver' }, { id: 'appver', max: F.ver, at: new Date().toISOString(), by: (F.user && (F.user.email || F.user.name)) || '', desktop: !!window.erpDesk }) }]); } finally { F.S._secSkip = false; } bar(null); }
+      else bar(cmp(F.ver, max) < 0 ? max : null);
+    } catch (e) { console.warn('version guard', e); } busy = false; };
+  setTimeout(check, 6000); setInterval(check, 120000);
+})(window.F);
