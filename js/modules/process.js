@@ -16,7 +16,7 @@
    Every change is dated ("applies from"); work before that date keeps its rate.
    ============================================================================ */
 (F => {
-  const today = F.today, OPS = () => F.rows('mst_operations').sort((a, b) => (a.seq || 0) - (b.seq || 0) || String(a.name).localeCompare(String(b.name)));
+  const today = F.today, OPS = () => F.rows('mst_operations').filter(o => o.active !== false).sort((a, b) => (a.seq || 0) - (b.seq || 0) || String(a.name).localeCompare(String(b.name)));
   const op = id => F.get('mst_operations', id) || {};
   const cats = () => [...new Set((F.setting('fgCats') || []).concat(F.rows('mst_items').filter(i => i.cat === F.FG).map(i => String(i.sub || 'Other').trim())))];
   const arts = c => F.rows('mst_items').filter(i => i.cat === F.FG && i.active !== false && (!c || (i.sub || 'Other') === c)).sort((a, b) => String(a.code).localeCompare(String(b.code)));

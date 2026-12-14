@@ -17,7 +17,7 @@
       without its wage entry, articles without a process … found and fixed.
    ============================================================================ */
 (F => {
-  const today = F.today, op = id => F.get('mst_operations', id) || {}, OPS = () => F.rows('mst_operations').filter(o => !o.parent).sort((a, b) => (a.seq || 0) - (b.seq || 0) || String(a.name).localeCompare(String(b.name)));
+  const today = F.today, op = id => F.get('mst_operations', id) || {}, OPS = () => F.rows('mst_operations').filter(o => !o.parent && o.active !== false).sort((a, b) => (a.seq || 0) - (b.seq || 0) || String(a.name).localeCompare(String(b.name)));
   const LIVE = l => !['cancelled', 'void'].includes(l.status);
 
   /* ---------------- 1. one-go operations ---------------- */
@@ -202,4 +202,26 @@
     if (!H.length) return h;
     const tbl = `<div class="card warn" style="margin:10px 0"><h3>🧩 Half made — waiting for the other part (as at end of ${F.fd(d)})</h3><table><tr><th>Job</th><th>Article / colour</th><th>Operation</th><th class="r">Pairs</th><th>Done</th><th>Still to do</th></tr>${H.map(r => r.half.map(x => `<tr><td>${F.esc(r.j.no)}</td><td>${F.esc(F.skuLabel(r.item, r.variant))}</td><td>${F.esc(op(x.main).name)}</td><td class="r"><b>${x.pairs}</b></td><td class="good">${x.done.map(F.esc).join(' + ')}</td><td class="bad">${x.missing.map(m => F.esc(m.n) + ' ' + m.short + ' prs').join(', ')}</td></tr>`).join('')).join('')}</table></div>`;
     return h.replace('<h3 style="margin-top:12px">Who did what</h3>', tbl + '<h3 style="margin-top:12px">Who did what</h3>'); };
+})(window.F);
+
+/* ============================================================================
+   🗑 DELETE AN OPERATION (v3.19.2)
+   Never used in daily production → deleted with its parts.
+   Used → hidden (kept for the old wages and reports) and unlinked everywhere.
+   Either way it is removed from every category / article process and from
+   any "does in one go" list.
+   ============================================================================ */
+(F => {
+  const op = id => F.get('mst_operations', id) || {};
+  const edit1 = F.act.opEdit;
+  F.act.opEdit = id => { edit1(id); const o = id ? op(id) : null; if (!o || !o.id || o.parent) return; const f = F.$('mw') && F.$('mw').querySelector('.mf'); if (f) f.insertAdjacentHTML('afterbegin', `<button class="btn d edit" data-act="opDel" data-id="${o.id}" style="margin-right:auto">🗑 Delete operation</button>`); };
+  F.act.opDel = id => { const o = op(id); if (!o.id) return; const ids = [id].concat(F.rows('mst_operations').filter(p => p.parent === id).map(p => p.id)), used = F.rows('prd_logs').filter(l => ids.includes(l.op)), P = F.get('sys_settings', 'process');
+    const inCats = P ? Object.keys(P.cur.cats).filter(c => (P.cur.cats[c] || []).some(x => ids.includes(x.op))) : [], inArts = P ? Object.keys(P.cur.arts).filter(a => ((P.cur.arts[a].extra || []).some(x => ids.includes(x.op)))) : [];
+    if (!F.ask(`Delete "${o.name}"?\n\n` + (inCats.length ? 'It is unlinked from: ' + inCats.join(', ') + '\n' : '') + (inArts.length ? 'Removed as extra work from ' + inArts.length + ' article(s)\n' : '') + (used.length ? `\nIt was used in ${used.length} daily production entr${used.length > 1 ? 'ies' : 'y'}, so it is HIDDEN, not erased — those wages and reports stay as they are.` : '\nIt was never used, so it is deleted completely.'))) return;
+    F.run('opdel', t => {
+      if (P) { const d = F.clone(P); Object.keys(d.cur.cats).forEach(c => { d.cur.cats[c] = (d.cur.cats[c] || []).filter(x => !ids.includes(x.op)); }); Object.values(d.cur.arts).forEach(a => { a.extra = (a.extra || []).filter(x => !ids.includes(x.op)); a.skip = (a.skip || []).filter(x => !ids.includes(x)); ids.forEach(i => { if (a.rates) delete a.rates[i]; }); }); t.put('sys_settings', d); }
+      F.rows('mst_operations').filter(x => !ids.includes(x.id) && (x.covers || []).some(c => ids.includes(c))).forEach(x => t.put('mst_operations', Object.assign(F.clone(x), { covers: x.covers.filter(c => !ids.includes(c)) })));
+      ids.forEach(i => { if (F.rows('prd_logs').some(l => l.op === i)) t.put('mst_operations', Object.assign(F.clone(op(i)), { active: false })); else t.del('mst_operations', i); });
+      t.audit(used.length ? 'hide' : 'delete', 'mst_operations', o.name, inCats.length ? 'unlinked from ' + inCats.join(', ') : '');
+    }, used.length ? o.name + ' hidden and unlinked' : o.name + ' deleted').then(ok => { if (ok) { F.close(); F.render(); } }); };
 })(window.F);
