@@ -223,7 +223,7 @@
     }).join('')}<td><button class="x" data-act="gridRm" data-id="${key}|${i}" tabindex="-1">✕</button></td></tr>`;
   };
   function gridInput(e) {
-    const tr = e.target.closest('[data-grid]'); if (!tr) return;
+    const tr = e.target.closest('[data-grid]'); if (!tr || !tr.isConnected) return; /* row already redrawn by another event (change + blur) */
     const key = tr.dataset.grid, i = +tr.dataset.r, g = F.G[key]; if (!g) return;
     const el = e.target, k = el.dataset.k, c = g.cols.find(x => x.k === k); if (!c) return;
     const r = g.rows[i];
@@ -233,7 +233,13 @@
     else r[k] = el.value;
     const redraw = g.change(r, k, i);
     if (redraw && typeof redraw === 'object') { Object.entries(redraw).forEach(([k2, v2]) => { const x = tr.querySelector('[data-k="' + k2 + '"]'); if (x && x !== el) x.value = v2; }); tr.querySelectorAll('[data-calc]').forEach(td => { const cc = g.cols.find(x => x.k === td.dataset.calc); td.innerHTML = cc.f(r); }); }
-    else if (redraw) { F.$('g_' + key).children[i].outerHTML = gridRow(key, r, i); }
+    else if (redraw) { /* replace the row safely: change and blur can both arrive for the same pick */
+      const body = F.$('g_' + key); let old = body && body.children[i];
+      if (old && document.activeElement && old.contains(document.activeElement) && document.activeElement !== el) { document.activeElement.blur(); old = body.children[i]; }
+      if (old && old.contains(el) && document.activeElement === el) { el.dataset.redrawing = '1'; el.blur(); old = body.children[i]; }
+      if (old && old.parentNode === body) { const tmp = document.createElement('tbody'); tmp.innerHTML = gridRow(key, r, i); const nu = tmp.firstElementChild || tmp.firstChild; if (nu) { try { body.replaceChild(nu, old); } catch (er) { F.gridRedraw(key); } } }
+      if (el.dataset.redrawing || document.activeElement === document.body) { const ci = g.cols.findIndex(x => x.k === k), nk = (g.cols.slice(ci + 1).find(x => x.t !== 'calc') || {}).k, row = body && body.children[i], nx = nk && row && row.querySelector('[data-k="' + nk + '"]'); if (nx) setTimeout(() => { try { nx.focus(); } catch (er) { } }, 0); }
+      else if (body) F.gridRedraw(key); }
     else tr.querySelectorAll('[data-calc]').forEach(td => { const cc = g.cols.find(x => x.k === td.dataset.calc); td.innerHTML = cc.f(r); });
     const f = F.$('gf_' + key); if (f) f.innerHTML = g.foot(g.rows);
   }
