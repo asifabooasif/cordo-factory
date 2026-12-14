@@ -286,3 +286,18 @@
     if (miss.length || lm) I.unshift({ area: 'data', key: 'dt-stale', sev: 'err', t: 'This computer\'s copy of the data looks incomplete', what: (miss.length ? miss.length + ' operation' + (miss.length > 1 ? 's are' : ' is') + ' linked in the processes but missing on this computer' : '') + (lm ? (miss.length ? '; ' : '') + lm + ' production entr' + (lm > 1 ? 'ies point' : 'y points') + ' to missing operations' : '') + '. Lists then show wrong or blank operations. Fix downloads everything again from the cloud (one time, about one read per record).', fix: F.mode === 'local' ? '' : 'cuFull', go: 'usage' });
     return I; };
 })(window.F);
+
+/* ============================================================================
+   🕒 OLD PROCESS VERSIONS WITH NO PRODUCTION (v3.19.9) — an older dated version
+   of the processes is used for earlier dates. If no production was entered in
+   those dates it only hides your current links (e.g. back-dated entry shows
+   every operation). Fix: the current process applies to every date.
+   ============================================================================ */
+(F => {
+  F.act.dataFixVers = () => { const d0 = F.get('sys_settings', 'process'); if (!d0) return; const L = F.live('prd_logs'), keep = (d0.versions || []).filter(v => L.some(l => l.date >= (v.from || '') && l.date <= v.until));
+    if (!F.ask('Make the current processes apply to every date?\n\n' + ((d0.versions || []).length - keep.length) + ' older version(s) with no production entered will be removed' + (keep.length ? ' (' + keep.length + ' with production kept)' : '') + '. Past production is not changed.')) return;
+    F.run('fixvers', t => { const d = F.clone(d0); d.versions = keep.map(v => F.clone(v)); if (!keep.length && !L.some(l => l.date < (d.from || ''))) d.from = ''; else if (keep.length) d.from = F.addDays(keep[keep.length - 1].until, 1); t.put('sys_settings', d); t.audit('process', 'sys_settings', 'process', 'removed unused older versions'); }, 'Processes apply to every date').then(() => F.render()); };
+  const di2 = F.dataIssues; F.dataIssues = () => { const I = di2(), d = F.get('sys_settings', 'process'); if (!d || !(d.versions || []).length) return I; const L = F.live('prd_logs'), unused = d.versions.filter(v => !L.some(l => l.date >= (v.from || '') && l.date <= v.until));
+    if (unused.length) I.push({ area: 'data', key: 'dt-vers', sev: 'warn', t: 'Older process versions hide your current operation links for earlier dates', what: 'Dates before ' + F.fd(d.from) + ' use an older version of the processes, and no production was entered in those dates yet. Back-dated daily production then shows the old operations. Fix makes the current processes apply to every date.', list: unused.map(v => (v.from ? F.fd(v.from) : 'start') + ' – ' + F.fd(v.until)), fix: 'dataFixVers', go: 'operations' });
+    return I; };
+})(window.F);
