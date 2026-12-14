@@ -52,7 +52,11 @@
     const from = F.st('operations').eff || today(), d = F.clone(doc() || { id: 'process', cur: build(), from: '', versions: [] }), next = F.clone(d.cur);
     mut(next);
     if (JSON.stringify(next) === JSON.stringify(d.cur)) throw new Error('Nothing changed');
-    if (from > (d.from || '')) { d.versions.push({ from: d.from || '', until: F.addDays(from, -1), p: d.cur }); d.from = from; }
+    /* keep the old process for earlier dates ONLY when production was already entered on those dates;
+       with no production before 'from', the change simply applies to every date (no hidden old version) */
+    const usedBefore = F.live('prd_logs').some(l => l.date < from && l.date >= (d.from || ''));
+    if (from > (d.from || '') && usedBefore) { d.versions.push({ from: d.from || '', until: F.addDays(from, -1), p: d.cur }); d.from = from; }
+    else if (!F.live('prd_logs').some(l => l.date < from)) { d.versions = []; d.from = ''; }
     d.cur = next; t.put('sys_settings', d); t.audit('process', 'mst_operations', 'from ' + from, msg || '');
   }, msg || 'Saved');
 
