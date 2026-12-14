@@ -273,3 +273,16 @@
     if (X.cats.length) I.push({ area: 'data', key: 'dt-catall', sev: 'warn', t: 'Every operation is linked to ' + X.cats.length + ' categor' + (X.cats.length > 1 ? 'ies' : 'y'), what: 'A category rarely needs every operation — this is the old automatic setup. Fix clears them; then link the right operations.', list: X.cats, fix: 'dataFixExtra', go: 'operations' });
     return I; };
 })(window.F);
+
+/* ============================================================================
+   🔄 INCOMPLETE COPY ON THIS COMPUTER (v3.19.8) — the process points to
+   operations this computer does not have: its local copy is out of date.
+   Fix = full re-download from the cloud (Cloud Usage → Full re-download).
+   ============================================================================ */
+(F => {
+  const di1 = F.dataIssues; F.dataIssues = () => { const I = di1(), P = F.get('sys_settings', 'process'); if (!P) return I;
+    const ids = new Set(); Object.values(P.cur.cats || {}).forEach(L => (L || []).forEach(x => ids.add(x.op))); Object.values(P.cur.arts || {}).forEach(a => (a.extra || []).forEach(x => ids.add(x.op)));
+    const miss = [...ids].filter(id => !F.get('mst_operations', id)), lm = F.live('prd_logs').filter(l => l.op && !F.get('mst_operations', l.op)).length;
+    if (miss.length || lm) I.unshift({ area: 'data', key: 'dt-stale', sev: 'err', t: 'This computer\'s copy of the data looks incomplete', what: (miss.length ? miss.length + ' operation' + (miss.length > 1 ? 's are' : ' is') + ' linked in the processes but missing on this computer' : '') + (lm ? (miss.length ? '; ' : '') + lm + ' production entr' + (lm > 1 ? 'ies point' : 'y points') + ' to missing operations' : '') + '. Lists then show wrong or blank operations. Fix downloads everything again from the cloud (one time, about one read per record).', fix: F.mode === 'local' ? '' : 'cuFull', go: 'usage' });
+    return I; };
+})(window.F);
