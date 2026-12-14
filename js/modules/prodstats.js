@@ -34,7 +34,7 @@
   const relIn = (s, from, to) => { const out = []; F.live('prd_releases').filter(r => r.date >= from && r.date <= to && (!s.job || r.job === s.job)).forEach(r => (r.lines || []).forEach(x => { const it = F.item(x.item); if ((s.art && x.item !== s.art) || (s.cat && catOf(it) !== s.cat)) return; out.push({ date: r.date, job: r.job, item: x.item, variant: x.variant || '', packs: x.packs || 0, pairs: x.pairs || (x.packs || 0) * ((it || {}).pack || 1), value: x.value || 0 }); })); return out; };
   /* a pair is "completed" by the worker who does the LAST operation of the article process */
   const lastOp = (item, date) => { const p = F.processOf ? F.processOf(item, date) : []; return p.length ? p[p.length - 1].op : ''; };
-  const isFinal = l => l.op === lastOp(l.item, l.date);
+  const isFinal = l => F.isFinishOp ? F.isFinishOp(l) : l.op === lastOp(l.item, l.date);
   const daysOf = (from, to) => { const d = []; for (let x = from; x <= to && d.length < 400; x = F.addDays(x, 1)) d.push(x); return d; };
   const stats = (s, from, to) => {
     const logs = logsIn(s, from, to), rel = s.emp || s.op ? [] : relIn(s, from, to);
