@@ -24,10 +24,10 @@
       if (!s.v) return h + F.empty('Choose a ledger above.');
       const f = ledgerFilter(s.v), [k, id] = s.v.split(':'), ac = k === 'a' ? F.acct(id) : null, sign = ac ? (F.debitNature(ac) ? 1 : -1) : 1;
       const open = sign * F.drBal(Object.assign({}, f, { to: F.addDays(s.from, -1) })); let run = open;
-      const ls = F.ledger(Object.assign({}, f, { from: s.from, to: s.to }));
+      const C = F.cleanLines(F.ledger(Object.assign({}, f, { from: s.from, to: s.to }))), ls = F.showVoid() ? F.ledger(Object.assign({}, f, { from: s.from, to: s.to })) : C.lines;
       F.S._led = { name: ledgerName(s.v), open, ls, sign };
       return h + `<div class="kpis">${F.kpi('Opening', F.rs(open))}${F.kpi('Debits', F.rs(F.sum(ls, l => l.dr)))}${F.kpi('Credits', F.rs(F.sum(ls, l => l.cr)))}${F.kpi('Closing', F.rs(open + sign * F.sum(ls, l => l.dr - l.cr)), ac ? (F.debitNature(ac) ? 'debit balance +' : 'credit balance +') : k === 'p' ? '+ they owe us / − we owe them' : k === 'e' ? '+ owes us / − we owe' : '')}</div>`
-        + `<div class="tw"><table><thead><tr><th>Date</th><th>Entry</th><th>Type</th><th>Ref</th><th>Details</th>${k !== 'a' ? '<th>Account</th>' : ''}<th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th></tr></thead><tbody><tr class="sub"><td colspan="${k !== 'a' ? 8 : 7}">Opening balance</td><td class="r">${F.m(open)}</td></tr>`
+        + F.voidBar(C) + `<div class="tw"><table><thead><tr><th>Date</th><th>Entry</th><th>Type</th><th>Ref</th><th>Details</th>${k !== 'a' ? '<th>Account</th>' : ''}<th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th></tr></thead><tbody><tr class="sub"><td colspan="${k !== 'a' ? 8 : 7}">Opening balance</td><td class="r">${F.m(open)}</td></tr>`
         + ls.map(l => { run += sign * (l.dr - l.cr); return `<tr><td>${F.fd(l.date)}</td><td><a href="#" data-act="jeView" data-id="${l.je.id}">${l.je.no}</a></td><td>${SRC[l.je.src && l.je.src.t] || ''}</td><td>${F.esc((l.je.src && l.je.src.no) || '')}</td><td>${F.esc(l.je.narr)}${l.memo && l.memo !== l.je.narr ? ' <small class="muted">' + F.esc(l.memo) + '</small>' : ''}</td>${k !== 'a' ? `<td>${l.a}</td>` : ''}<td class="r">${l.dr ? F.m(l.dr) : ''}</td><td class="r">${l.cr ? F.m(l.cr) : ''}</td><td class="r">${F.m(run)}</td></tr>`; }).join('')
         + `</tbody></table></div>`;
     }
