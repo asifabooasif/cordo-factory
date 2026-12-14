@@ -8,7 +8,7 @@
    ============================================================================ */
 (F => {
   const can = () => F.canEdit();
-  const fgCats = () => F.setting('fgCats') || [];
+  const fgCats = cur => { const L = F.fgCatsAll ? F.fgCatsAll() : (F.setting('fgCats') || []); return cur && !L.includes(cur) ? L.concat([cur]) : L; };
   const miscSubs = () => [...new Set((F.setting('miscSubs') || []).concat(F.rows('mst_items').filter(i => i.cat === 'Miscellaneous').map(i => i.sub || 'General')))].sort();
   const grpOf = i => i.cat === F.FG ? 'FG · ' + (i.sub || 'Other') : i.cat === 'Miscellaneous' ? 'Misc · ' + (i.sub || 'General') : i.cat;
   const used = id => F.rows('inv_moves').some(m => m.item === id) || F.rows('mst_items').some(i => (i.bom || []).some(b => b.item === id));
@@ -55,7 +55,7 @@
     F.modal(id ? 'Edit ' + it.code : 'New item', `
       <div class="row3">${F.fld('Category', F.sel('it_cat', F.CATS, it.cat, { on: 'itCat' }))}${F.fld('Item code *', F.inp('it_code', it.code, { ph: fg ? 'Article no e.g. F001' : 'e.g. RM-EVA-01', ro: !!id && used(id) }))}${F.fld('Name *', F.inp('it_name', it.name))}</div>
       <div id="it_fg" ${fg ? '' : 'hidden'}>
-        <div class="row3">${F.fld('Finished-good category', F.sel('it_sub', fgCats(), it.sub))}${F.fld('Size run (one pack)', F.inp('it_run', it.sizeRun, { ph: '36-41 or 6,7,7,8,8,9' }))}${F.fld('Selling price per pack (Rs)', F.inp('it_price', it.price ? F.dc(it.price) : '', { type: 'number', step: '0.01' }))}</div>
+        <div class="row3">${F.fld('Finished-good category', F.sel('it_sub', fgCats(it.sub), it.sub))}${F.fld('Size run (one pack)', F.inp('it_run', it.sizeRun, { ph: '36-41 or 6,7,7,8,8,9' }))}${F.fld('Selling price per pack (Rs)', F.inp('it_price', it.price ? F.dc(it.price) : '', { type: 'number', step: '0.01' }))}</div>
         <div class="row2">${F.fld('Colours (comma separated) — one colour pack + barcode each', F.inp('it_cols', vs.map(v => v.color).join(', '), { ph: 'Black, Brown, Blue' }))}${F.fld('Standard cost per pair (Rs, for quotes only)', F.inp('it_cost', it.cost ? F.dc(it.cost) : '', { type: 'number', step: '0.01' }))}</div>
         <p class="muted sm">Stock, jobs, deliveries and invoices use <b>packs</b> per article + colour. Pairs per pack = number of sizes in the run. The BOM is per <b>pair</b>.</p>
       </div>
