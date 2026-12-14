@@ -243,8 +243,8 @@
     else tr.querySelectorAll('[data-calc]').forEach(td => { const cc = g.cols.find(x => x.k === td.dataset.calc); td.innerHTML = cc.f(r); });
     const f = F.$('gf_' + key); if (f) f.innerHTML = g.foot(g.rows);
   }
-  F.gridRedraw = key => { const g = F.G[key]; g._ic = null; F.$('g_' + key).innerHTML = g.rows.map((r, i) => gridRow(key, r, i)).join(''); F.$('gf_' + key).innerHTML = g.foot(g.rows); };
-  F.act.gridAdd = key => { F.G[key].rows.push({}); F.gridRedraw(key); const tb = F.$('g_' + key), inp = tb.lastElementChild.querySelector('input'); inp && inp.focus(); };
+  F.gridRedraw = key => { const g = F.G[key], b = F.$('g_' + key); if (!g || !b) return; g._ic = null; b.innerHTML = g.rows.map((r, i) => gridRow(key, r, i)).join(''); const f = F.$('gf_' + key); if (f) f.innerHTML = g.foot(g.rows); };
+  F.act.gridAdd = key => { const g = F.G[key], tb = F.$('g_' + key); if (!g || !tb) return; g.rows.push({}); F.gridRedraw(key); const last = tb.lastElementChild, inp = last && last.querySelector('input'); inp && inp.focus(); };
   F.act.gridRm = v => { const [key, i] = v.split('|'), g = F.G[key]; g.rows.splice(+i, 1); if (!g.rows.length) g.rows.push({}); F.gridRedraw(key); };
 
   /* add a customer / supplier / employee by name from any search box that allows it */
