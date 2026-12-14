@@ -31,7 +31,11 @@
   };
   const doc = () => F.get('sys_settings', 'process');
   const cur = () => { const d = doc(); return d ? d.cur : build(); };
-  const at = date => { const d = doc(); if (!d) return build(); if (!date || date >= (d.from || '')) return d.cur; const v = (d.versions || []).filter(x => (x.from || '') <= date && date <= x.until).pop(); return v ? v.p : d.cur; };
+  /* an older version is used for a date ONLY if production was really entered in that version's period
+     (so past wages stay as they were); otherwise the current links apply to every date — whichever computer saved */
+  let usedMemo = { k: '', set: null };
+  const usedVersion = (d, v) => { const L = F.live('prd_logs'), k = L.length + '|' + (d.versions || []).length + '|' + (d.from || ''); if (usedMemo.k !== k) usedMemo = { k, set: new Map() }; const key = (v.from || '') + '>' + v.until; if (!usedMemo.set.has(key)) usedMemo.set.set(key, L.some(l => l.date >= (v.from || '') && l.date <= v.until)); return usedMemo.set.get(key); };
+  const at = date => { const d = doc(); if (!d) return build(); if (!date || date >= (d.from || '')) return d.cur; const v = (d.versions || []).filter(x => (x.from || '') <= date && date <= x.until).pop(); return v && usedVersion(d, v) ? v.p : d.cur; };
 
   /* effective process of an article on a date: [{op, rate, src}] in order */
   F.processOf = (itemId, date) => {
