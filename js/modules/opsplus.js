@@ -56,10 +56,16 @@
 
   /* ---------------- 2. daily production checked against the job ---------------- */
   const logSave0 = F.act.logSave;
-  F.act.logSave = () => { try { const rows = (F.G.pl && F.G.pl.rows || []).filter(r => r.pairs > 0 && r.job && r.sku && r.op), date = F.val('pl_d'), extra = rows.map(r => { const [item, variant] = r.sku.split('|'); return { job: r.job, item, variant: variant || '', op: r.op, pairs: r.pairs, date }; }), keys = [...new Set(extra.map(x => x.job + '|' + x.item + '|' + x.variant))], over = [];
-      keys.forEach(k => { const [jid, item, variant] = k.split('|'), j = F.job(jid); if (!j) return; const plan = F.jobPlanned(j, item, variant); if (!plan) return; const m = F.opPairsTo(jid, item, variant, null, extra), P = F.procParts(item, date);
-        P.req.forEach(o => { const d = F.doneOf(P, m, o); if (d > plan) over.push(`${F.skuLabel(item, variant)} · ${j.no}: ${op(o).name} would be ${d} of ${plan} planned pairs${P.combo.some(c => P.cov(c).includes(o)) ? ' (counting one-go work)' : ''}`); }); });
-      if (over.length && !F.ask('More than the job needs:\n\n' + over.join('\n') + '\n\nIf a pair was entered twice (e.g. as "complete" and again as "top"), correct the lines. Post anyway?')) return; } catch (e) { console.warn('plan check', e); }
+  F.act.logSave = () => { const esc = F.esc; try { const rows = (F.G.pl && F.G.pl.rows || []).filter(r => r.pairs > 0 && r.job && r.sku && r.op), date = F.val('pl_d'), extra = rows.map(r => { const [item, variant] = r.sku.split('|'); return { job: r.job, item, variant: variant || '', op: r.op, pairs: r.pairs, date }; }), keys = [...new Set(extra.map(x => x.job + '|' + x.item + '|' + x.variant))], over = [];
+      /* never more of a part than the job's pairs: a pair whose TOP is made can only get its BOTTOM (or STICHING), not a whole pair again */
+      keys.forEach(k => { const [jid, item, variant] = k.split('|'), j = F.job(jid); if (!j) return; const plan = F.jobPlanned(j, item, variant); if (!plan) return; const m0 = F.opPairsTo(jid, item, variant), m1 = F.opPairsTo(jid, item, variant, null, extra), P = F.procParts(item, date);
+        const bad = P.req.filter(o => F.doneOf(P, m1, o) > plan); if (!bad.length) return;
+        const left = o => Math.max(0, plan - F.doneOf(P, m0, o)), mains = [...new Set(P.req.map(o => op(o).parent).filter(Boolean))];
+        const have = P.req.map(o => `${esc(op(o).partName || op(o).name)} ${F.doneOf(P, m0, o)}/${plan}`).join(' · '), only = P.req.filter(o => op(o).parent && m0[o]).map(o => `${esc(op(o).partName)} only ${m0[o]}`).join(', '), whole = mains.map(x => m0[x] || 0).reduce((a, b) => a + b, 0);
+        const canWhole = mains.length ? Math.min(...P.req.filter(o => mains.includes(op(o).parent)).map(left)) : null;
+        over.push(`<b>${esc(F.skuLabel(item, variant))}</b> · ${esc(j.no)} — planned <b>${plan}</b> pairs<br>Already entered: ${have}${whole || only ? ` <small class="muted">(whole pair ${whole}${only ? ', ' + only : ''})</small>` : ''}<br>Your lines would make: <span class="bad">${bad.map(o => esc(op(o).partName || op(o).name) + ' ' + F.doneOf(P, m1, o)).join(', ')}</span> — more than ${plan}<br><span class="good">You can still enter: ${canWhole != null ? 'whole pair ' + canWhole + ' · ' : ''}${P.req.map(o => esc(op(o).partName || op(o).name) + ' ' + left(o)).join(' · ')}</span>`); });
+      const box = F.$('pl_over'); if (box) box.remove();
+      if (over.length) { const mb = F.$('mw') && F.$('mw').querySelector('.mb'); if (mb) { mb.insertAdjacentHTML('afterbegin', `<div id="pl_over" class="note err" style="margin-bottom:10px"><b>⛔ Not saved — more than the job's pairs</b><br>${over.join('<hr style="border:0;border-top:1px dashed #e8b4b4;margin:6px 0">')}<br><small>If the TOP was already entered, enter only the BOTTOM for those pairs (not the whole pair). Fix the lines, then post again.</small></div>`); mb.scrollTop = 0; } return F.toast('More than the job\'s pairs — see the red box at the top', 'err'); } } catch (e) { console.warn('plan check', e); }
     return logSave0(); };
 
   /* ---------------- 3. production by day: confirm & release ---------------- */
