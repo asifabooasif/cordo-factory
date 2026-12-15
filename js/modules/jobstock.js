@@ -80,7 +80,7 @@
   F.jobArtStatusLine = (r, S) => { const L = r.colours.map(c => S[c.key]).filter(Boolean); if (!L.length) return ''; const n = k => L.filter(x => x.cls === k).length, fin = F.sum(L, x => x.fin), plan = F.sum(L, x => x.plan);
     const all = n('s-done') + n('s-rel') === L.length;
     return `<br><small class="${all ? 'good' : 'muted'}">${all ? '✓ all ' + L.length + ' colour' + (L.length > 1 ? 's' : '') + ' complete' : [n('s-done') + n('s-rel') ? (n('s-done') + n('s-rel')) + ' complete' : '', n('s-part') ? n('s-part') + ' part made' : '', n('s-none') ? n('s-none') + ' not started' : ''].filter(Boolean).join(' · ')} — ${fin}/${plan} pairs finished</small>`; };
-  F.jobStatusLegend = () => '<p class="sm muted"><i class="sdot s-done"></i>complete <i class="sdot s-part"></i>part made (finished / planned) <i class="sdot s-none"></i>not started <i class="sdot s-rel"></i>released to stock</p>';
+  F.jobStatusLegend = () => '<p class="sm muted"><i class="sdot s-done"></i>complete <i class="sdot s-part"></i>part made (finished / planned) <i class="sdot s-none"></i>not started <i class="sdot s-rel"></i>released to stock · 🧩 half made = one part done, the other part still to do</p>';
 
   /* ---------- selling pairs whose job is still running: ask for a reason ---------- */
   F.openJobStock = () => { const m = {}; F.rows('prd_jobs').filter(j => j.status === 'open').forEach(j => { let fl; try { fl = F.jobFlow(j.id); } catch (e) { return; } fl.forEach(x => { const q = Math.max(0, (x.released || 0) - (x.delivered || 0)); if (q) { const y = m[x.key] || (m[x.key] = { pairs: 0, jobs: [] }); y.pairs += q; y.jobs.push(j.no); } }); }); return m; };
@@ -102,4 +102,28 @@
   /* a direct invoice moves the stock; an invoice for delivery notes does not (the delivery note did) */
   guardSale('invSave', 'iv', 'iv_note', () => !!(F.S._inv && (F.S._inv.dns || []).length));
   guardSale('dnSave', 'dn', '', () => false);
+
+  /* ---------- half made: one part done (e.g. TOP), the other part (BOTTOM) still to do ---------- */
+  F.jobHalf = (jid, to) => { const j = F.job(jid); if (!j || !F.halfMade) return []; to = to || today(); const out = [], seen = new Set();
+    (j.lines || []).forEach(l => { const k = F.key(l.item, l.variant || ''); if (seen.has(k)) return; seen.add(k);
+      let h = []; try { h = F.halfMade(jid, l.item, l.variant || '', to); } catch (e) { } h.forEach(x => out.push(Object.assign({ key: k, item: l.item, variant: l.variant || '', job: j }, x))); });
+    return out; };
+  const halfTxt = x => `${x.pairs} prs: ${x.done.map(esc).join(' + ')} done · ${x.missing.map(m => esc(m.n)).join(' + ')} waiting`;
+  /* colour status gets the half made pairs */
+  const cs0 = F.jobColourStatus; F.jobColourStatus = jid => { const S = cs0(jid); try { F.jobHalf(jid).forEach(x => { const st = S[x.key]; if (!st) return; st.half = (st.half || 0) + x.pairs; st.halfTxt = (st.halfTxt ? st.halfTxt + '; ' : '') + halfTxt(x); if (st.cls === 's-none') { st.cls = 's-part'; st.label = 'part made'; } st.tip += ' · half made ' + halfTxt(x).replace(/<[^>]+>/g, ''); }); } catch (e) { } return S; };
+  /* the job's own "Half made" list */
+  F.act.jobHalfShow = jid => { const H = F.jobHalf(jid), j = F.job(jid);
+    F.modal('Half made — ' + j.no, H.length ? `<p class="sm">Pairs where one part is made and the other part is still to do. They are in work in progress; they become finished when the missing part is entered in Daily production.</p>
+      <table class="tbl"><tr><th>Article / colour</th><th>Operation</th><th class="r">Half made pairs</th><th>Done</th><th>Still to do</th></tr>${H.map(x => `<tr><td>${esc(artLabel(x.key))}</td><td>${esc((F.get('mst_operations', x.main) || {}).name || '')}</td><td class="r"><b>${x.pairs}</b></td><td class="good">${x.done.map(esc).join(' + ')}</td><td class="bad">${x.missing.map(m => esc(m.n) + ' ' + m.short + ' prs').join(', ')}</td></tr>`).join('')}<tr class="tot"><td colspan="2">Total</td><td class="r">${F.sum(H, x => x.pairs)}</td><td colspan="2"></td></tr></table>` : '<p>No half made pairs — every part entered so far has its other part too.</p>', `<button class="btn p" data-act="close">Close</button>`, 'lg'); };
+  /* strip card */
+  const st0 = strip; /* the strip is drawn by the job route wrapper below */
+  const JR2 = F.routes.job; if (JR2) { const b2 = JR2.render; JR2.render = function () { let h = b2.apply(this, arguments); const s = F.st('job'), j = s.id && F.job(s.id); if (!j) return h;
+    try { const H = F.jobHalf(j.id), n = F.sum(H, x => x.pairs); const card = `<div class="jsx ${n ? 'w' : ''}"><small>Half made · other part waiting</small><b>${n} prs</b><span>${n ? H.slice(0, 3).map(x => esc(artLabel(x.key).split(' — ')[0]) + ' ' + x.pairs + ' (' + x.missing.map(m => esc(m.n)).join('+') + ')').join(', ') + (H.length > 3 ? ' …' : '') : 'every part has its pair'}</span>${n ? `<button class="btn sm" data-act="jobHalfShow" data-id="${j.id}">See all</button>` : ''}</div>`;
+      h = h.replace('<div class="jstock">', '<div class="jstock">' + card); } catch (e) { console.warn(e); } return h; }; }
+  /* Production by day: half made of every open job (not only the articles worked that day) */
+  const PD = F.routes.proddays; if (PD) { const r1 = PD.render; PD.render = function () { let h = r1.apply(this, arguments); try { const d = F.st('proddays').d || today();
+      const H = F.rows('prd_jobs').filter(j => j.status === 'open' && j.date <= d).flatMap(j => F.jobHalf(j.id, d)); if (!H.length) return h;
+      h = h.replace(/<div class="card warn" style="margin:10px 0"><h3>🧩 Half made[\s\S]*?<\/table><\/div>/, '');
+      const tbl = `<div class="card warn" style="margin:10px 0"><h3>🧩 Half made — other part still to do (all open jobs, as at end of ${F.fd(d)})</h3><table><tr><th>Job</th><th>Article / colour</th><th>Operation</th><th class="r">Pairs</th><th>Done</th><th>Still to do</th></tr>${H.map(x => `<tr><td>${esc(x.job.no)}</td><td>${esc(artLabel(x.key))}</td><td>${esc((F.get('mst_operations', x.main) || {}).name || '')}</td><td class="r"><b>${x.pairs}</b></td><td class="good">${x.done.map(esc).join(' + ')}</td><td class="bad">${x.missing.map(m => esc(m.n) + ' ' + m.short + ' prs').join(', ')}</td></tr>`).join('')}<tr class="tot"><td colspan="3">Total half made</td><td class="r">${F.sum(H, x => x.pairs)}</td><td colspan="2"></td></tr></table></div>`;
+      h = h.includes('<h3 style="margin-top:12px">Who did what</h3>') ? h.replace('<h3 style="margin-top:12px">Who did what</h3>', tbl + '<h3 style="margin-top:12px">Who did what</h3>') : h + tbl; } catch (e) { console.warn(e); } return h; }; }
 })(window.F);
