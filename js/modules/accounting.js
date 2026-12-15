@@ -155,7 +155,7 @@
       const s = F.st('close', { m: F.addDays(F.monthStart(), -1).slice(0, 7) }), m = s.m, from = m + '-01', to = F.monthEnd(from), chk = F.checks(from, to);
       return F.head('Period close & lock', '', 'Work through the checklist, then lock the month so nobody can post into it by mistake.')
         + `<div class="pbar"><label>Month <input type="month" value="${m}" data-on="clM"></label><span class="muted">Books locked up to: <b>${F.setting('lockDate') ? F.fd(F.setting('lockDate')) : 'not locked'}</b></span></div>`
-        + `<div class="card"><ul class="chk">${chk.map(c => `<li>${c.ok ? '✅' : c.warn ? '⚠️' : '❌'} <div style="flex:1"><b>${c.t}</b><br><small class="muted">${c.d}</small></div>${c.go ? `<a class="btn sm" href="#/${c.go}">Open</a>` : ''}</li>`).join('')}</ul></div>`
+        + `<div class="card"><ul class="chk">${chk.map(c => `<li>${c.ok ? '✅' : c.warn ? '⚠️' : '❌'} <div style="flex:1"><b>${F.esc(c.t)}</b><br><small class="muted">${F.esc(c.d)}</small></div>${c.go ? `<a class="btn sm" href="#/${c.go}">Open</a>` : ''}</li>`).join('')}</ul></div>`
         + `<div class="pbar"><button class="btn p edit" data-act="lockTo" data-id="${to}">Lock books up to ${F.fd(to)}</button><button class="btn edit" data-act="lockTo" data-id="">Unlock all</button></div>`
         + `<div class="card"><h3>Year-end</h3><p class="muted sm">Moves the financial year's profit or loss into 3100 Retained earnings (income and expense accounts start the new year at zero), then locks the year. The P&L report of the year is not affected.</p><div class="pbar"><label>Financial year ending <input type="date" id="ye_d" value="${F.addDays(F.fyStart(), -1)}"></label><button class="btn edit" data-act="yearEnd">Close the year</button></div></div>`;
     }

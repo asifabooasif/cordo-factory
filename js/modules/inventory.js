@@ -118,7 +118,7 @@
     const w = window.open('', '_blank'); if (!w) return F.toast('Allow pop-ups', 'err');
     w.document.write(`<html><head><style>@page{size:A4;margin:8mm}body{margin:0;font-family:Arial}.sh{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:35mm;gap:0;page-break-after:always}.lb{border:1px dashed #bbb;padding:3mm;text-align:center;overflow:hidden}.lb b{font-size:22px;display:block}.lb div{font-size:10px}</style></head><body>`);
     for (let i = 0; i < out.length; i += 24) w.document.write('<div class="sh">' + out.slice(i, i + 24).join('') + '</div>');
-    w.document.write('<script>setTimeout(()=>print(),300)<\/script></body></html>'); w.document.close();
+    w.document.write('</body></html>'); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 300);
   };
   F.act.lblPrint = () => F.printLabels(F.$$('.lblq').filter(x => +x.value > 0).map(x => [x.dataset.k, +x.value]));
 })(window.F);
