@@ -219,7 +219,8 @@
       if (c.t === 'sel') return `<td><select data-k="${c.k}">${c.opts.map(x => `<option value="${F.esc(x[0])}" ${String(x[0]) === String(v ?? '') ? 'selected' : ''}>${F.esc(x[1])}</option>`).join('')}</select></td>`;
       const num = c.t === 'num' || c.t === 'money';
       if (c.t === 'date') return `<td><input data-k="${c.k}" type="date" value="${F.esc(v || '')}"></td>`;
-      return `<td><input data-k="${c.k}" ${num ? 'type="number" step="any" class="r"' : ''} value="${F.esc(c.t === 'money' ? (v ? F.dc(v) : '') : (v ?? ''))}" ${c.ro ? 'readonly' : ''}></td>`;
+      const shown = c.t === 'money' ? (c.blank ? (v === '' || v == null ? '' : F.dc(v)) : (v ? F.dc(v) : '')) : (v ?? ''), ph = c.php ? c.php(r) : '';
+      return `<td><input data-k="${c.k}" ${num ? 'type="number" step="any" class="r"' : ''} value="${F.esc(shown)}" ${ph ? `placeholder="${F.esc(ph)}"` : ''} ${c.ro ? 'readonly' : ''}></td>`;
     }).join('')}<td><button class="x" data-act="gridRm" data-id="${key}|${i}" tabindex="-1">✕</button></td></tr>`;
   };
   function gridInput(e) {
@@ -228,7 +229,7 @@
     const el = e.target, k = el.dataset.k, c = g.cols.find(x => x.k === k); if (!c) return;
     const r = g.rows[i];
     if (['sku', 'acc', 'job', 'emp', 'party', 'combo'].includes(c.t)) r[k] = el.dataset.value || '';
-    else if (c.t === 'money') r[k] = F.c(el.value);
+    else if (c.t === 'money') r[k] = c.blank && String(el.value).trim() === '' ? '' : F.c(el.value);
     else if (c.t === 'num') r[k] = parseFloat(el.value) || 0;
     else r[k] = el.value;
     const redraw = g.change(r, k, i);
