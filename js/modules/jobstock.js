@@ -20,7 +20,7 @@
 
   /* the job's stock picture */
   F.jobStock = jid => { const j = F.job(jid), fl = F.jobFlow(jid), G = F.jobArticleGroups ? F.jobArticleGroups(jid) : [], mf = F.jobMatFlow ? F.jobMatFlow(jid) : [];
-    const perPair = (item, key) => { const g = G.find(r => r.item === item && (F.costByArticle && F.costByArticle() || r.g.some(a => a.key === key))); return g ? (g.wipPair || g.perPair) : 0; };
+    const perPair = (item, key) => { const g = G.find(r => r.item === item), c = g && g.colours.find(x => x.key === key); return c ? (c.wipPair || c.perPair) : g ? g.perPair : 0; };
     const rows = fl.map(x => Object.assign({}, x, { estPair: perPair(x.item, x.key), inStock: Math.max(0, x.released - x.delivered) }));
     return { j, rows, inJob: F.sum(rows, x => x.inJob), inJobVal: F.sum(rows, x => x.inJob * x.estPair), released: F.sum(rows, x => x.released), relVal: F.sum(F.live('prd_releases').filter(r => r.job === jid && r.status !== 'cancelled'), r => r.value), delivered: F.sum(rows, x => x.delivered), inStock: F.sum(rows, x => x.inStock),
       matWip: F.sum(mf, x => Math.max(0, x.inWipVal)), matUsed: F.sum(mf, x => x.usedVal || 0), fx: F.jobFixedCosts(jid) }; };
@@ -81,4 +81,25 @@
     const all = n('s-done') + n('s-rel') === L.length;
     return `<br><small class="${all ? 'good' : 'muted'}">${all ? '✓ all ' + L.length + ' colour' + (L.length > 1 ? 's' : '') + ' complete' : [n('s-done') + n('s-rel') ? (n('s-done') + n('s-rel')) + ' complete' : '', n('s-part') ? n('s-part') + ' part made' : '', n('s-none') ? n('s-none') + ' not started' : ''].filter(Boolean).join(' · ')} — ${fin}/${plan} pairs finished</small>`; };
   F.jobStatusLegend = () => '<p class="sm muted"><i class="sdot s-done"></i>complete <i class="sdot s-part"></i>part made (finished / planned) <i class="sdot s-none"></i>not started <i class="sdot s-rel"></i>released to stock</p>';
+
+  /* ---------- selling pairs whose job is still running: ask for a reason ---------- */
+  F.openJobStock = () => { const m = {}; F.rows('prd_jobs').filter(j => j.status === 'open').forEach(j => { let fl; try { fl = F.jobFlow(j.id); } catch (e) { return; } fl.forEach(x => { const q = Math.max(0, (x.released || 0) - (x.delivered || 0)); if (q) { const y = m[x.key] || (m[x.key] = { pairs: 0, jobs: [] }); y.pairs += q; y.jobs.push(j.no); } }); }); return m; };
+  F.invProvisional = rows => { const O = F.openJobStock(), out = [];
+    (rows || []).filter(r => r.sku && +r.qty > 0).forEach(r => { const o = O[r.sku]; if (!o) return; const [item, variant] = r.sku.split('|'), it = F.item(item) || {}; if (it.cat !== F.FG) return;
+      const pk = it.pack || 1, want = +r.qty * pk, st = F.stock(item, variant || ''), stockPairs = (st.qty || 0) * pk, other = Math.max(0, stockPairs - o.pairs);
+      if (want > other) out.push({ sku: r.sku, pairs: Math.min(want - other, o.pairs), jobs: [...new Set(o.jobs)] }); });
+    return out; };
+  const guardSale = (act, gk, noteId, skip) => { const orig = F.act[act]; if (!orig) return; const bx = gk + '_prov', rid = gk + '_prov_r';
+    F.act[act] = function () { if (F.S._dryRun) return orig.apply(this, arguments); /* live check of the form: no question */ const P = skip() ? [] : F.invProvisional(F.G[gk] ? F.G[gk].rows : []);
+      if (P.length) { const box = F.$(bx), why = box && (F.val(rid) || '').trim();
+        if (!box) { const mb = F.$('mw') && F.$('mw').querySelector('.mb'); if (mb) mb.insertAdjacentHTML('beforeend', `<div id="${bx}" class="note w" style="margin-top:10px"><b>⚠ Job not completed yet — cost of these pairs is not final</b><br><span class="sm">${P.map(x => `${esc(artLabel(x.sku))}: ${x.pairs} prs from ${x.jobs.join(', ')}`).join('<br>')}</span><br><span class="sm">The pairs were released from a job that is still running, so their cost will still change at <b>Complete job</b>. Write why they go out now, then post again.</span>${F.fld('Reason', F.inp(rid, '', { ph: 'e.g. customer urgent order / advance delivery' }))}</div>`); F.$(rid) && F.$(rid).focus(); return F.toast('Pairs from a running job — enter a reason, then post again', 'warn'); }
+        if (!why || why.length < 3) { F.$(rid) && F.$(rid).focus(); return F.toast('Enter a reason (at least 3 letters)', 'err'); }
+        const n = noteId && F.$(noteId), tag = '[Job not completed — ' + why + ']'; if (n && !n.value.includes(tag)) n.value = (n.value ? n.value + ' ' : '') + tag;
+        F.S._ivProv = { why, P, col: act === 'invSave' ? 'sal_invoices' : 'sal_deliveries' }; }
+      const col0 = act === 'invSave' ? 'sal_invoices' : 'sal_deliveries', n0 = F.rows(col0).length, r = orig.apply(this, arguments);
+      Promise.resolve(r).then(() => { const x = F.S._ivProv; F.S._ivProv = null; const ok = F.rows(col0).length > n0; if (ok && x) { try { const t = F.tx(); t.audit('sell-provisional', x.col, '', x.why + ' — ' + x.P.map(p => artLabel(p.sku) + ' ' + p.pairs + ' prs (' + p.jobs.join(', ') + ')').join('; ')); t.commit().catch(() => { }); } catch (e) { } } });
+      return r; }; };
+  /* a direct invoice moves the stock; an invoice for delivery notes does not (the delivery note did) */
+  guardSale('invSave', 'iv', 'iv_note', () => !!(F.S._inv && (F.S._inv.dns || []).length));
+  guardSale('dnSave', 'dn', '', () => false);
 })(window.F);
