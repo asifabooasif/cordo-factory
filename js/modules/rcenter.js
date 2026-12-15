@@ -151,7 +151,7 @@
     const list = cur === 'fav' ? fav : cur === 'recent' ? rec : Object.keys(R).filter(k => cur === 'all' || R[k].cat === cur).sort((a, b) => cats.indexOf(R[a].cat) - cats.indexOf(R[b].cat));
     const tile = k => `<div class="rtile" data-s="${esc((R[k].t + ' ' + (R[k].d || '') + ' ' + R[k].cat).toLowerCase())}"><a href="#" data-act="repOpen" data-id="${k}"><span class="rti">${ICON[R[k].cat] || '📄'}</span><b>${esc(R[k].t)}</b>${NEW.has(k) ? '<span class="rnew">NEW</span>' : ''}<small>${esc(R[k].d || '')}</small><em>${esc(R[k].cat)}</em></a><button class="rstar ${fav.includes(k) ? 'on' : ''}" data-act="rcFav" data-id="${k}" title="Favourite">${fav.includes(k) ? '★' : '☆'}</button></div>`;
     return F.head('Report Center', '', Object.keys(R).length + ' reports — every one reads the ledger, so they all agree with each other.')
-      + `<div class="rcsearch"><input id="rc_q" placeholder="🔎  Search reports — e.g. profit, cheque, customer, job, stock, salary…" oninput="(v=>{document.querySelectorAll('.rtile').forEach(t=>t.style.display=!v||v.split(/\\s+/).every(w=>t.dataset.s.includes(w))?'':'none')})(this.value.toLowerCase().trim())" autocomplete="off"></div>
+      + `<div class="rcsearch"><input id="rc_q" placeholder="🔎  Search reports — e.g. profit, cheque, customer, job, stock, salary…" data-on="rcFilter" data-live="1" autocomplete="off"></div>
       <div class="rckey">${key().map(([l, v, k]) => `<a href="#" class="rck" data-act="repOpen" data-id="${k}"><small>${l}</small><b>${v}</b></a>`).join('')}</div>
       <div class="rcchips">${[['all', 'All', Object.keys(R).length], ['fav', '★ Favourites', fav.length], ['recent', '🕘 Recent', rec.length]].concat(cats.map(c => [c, (ICON[c] || '') + ' ' + c, Object.values(R).filter(r => r.cat === c).length])).map(([k, l, n]) => `<button class="chip ${cur === k ? 'on' : ''}" data-act="rcCat" data-id="${esc(k)}">${l} <small>${n}</small></button>`).join('')}</div>
       ${list.length ? `<div class="rgrid">${list.map(tile).join('')}</div>` : `<p class="muted">${cur === 'fav' ? 'No favourites yet — press ☆ on any report.' : 'Nothing opened yet.'}</p>`}
@@ -159,4 +159,5 @@
   F.act.rcCat = k => { (F.S._rc || (F.S._rc = {})).cat = k; F.render(); };
   F.act.rcFav = k => { const f = LS('fav'), i = f.indexOf(k); if (i >= 0) f.splice(i, 1); else f.push(k); SV('fav', f); F.render(); };
   const ro = F.act.repOpen; F.act.repOpen = k => { const r = LS('recent').filter(x => x !== k); r.unshift(k); SV('recent', r.slice(0, 12)); return ro(k); };
+  F.on.rcFilter = el => { const v = (el.value || '').toLowerCase().trim(); document.querySelectorAll('.rtile').forEach(t => { t.style.display = !v || v.split(/\s+/).every(w => t.dataset.s.includes(w)) ? '' : 'none'; }); };
 })(window.F);
