@@ -141,14 +141,16 @@
   /* ---------- per article number (or per colour when set so): cost so far, expected final, breakdown ---------- */
   F.jobArticleGroups = id => {
     const j = F.job(id), W = F.jobArtWip(id), logs = F.live('prd_logs').filter(l => l.job === id), S = F.jobColourStatus ? F.jobColourStatus(id) : {};
-    const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - a.Labour), remMat = Math.max(0, bomP * a.pairs - a.Material);
+    /* labour still to do = process rate × pairs − piece work already entered (daily salaries are not piece work) */
+    const pieceOf = key => F.sum(logs.filter(l => F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.amount || 0);
+    const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = Math.max(0, bomP * a.pairs - a.Material);
       return { key: a.key, va: F.variant(a.variant) || {}, pairs: a.pairs, packs: a.packs, relPairs: a.relPairs, rel: a.rel, wip: a.wip, mat: a.Material, labour: a.Labour, oh: a.Overhead + a.Adjustment, charged, perPair: Math.round(charged / Math.max(1, a.pairs)), remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, a.pairs)), wipPair: a.wipPair, st: S[a.key] }; };
     return Object.values(F.by(W.arts, a => a.item)).map(g => { const a0 = g[0], it = a0.it || {}, bomP = (it.bom || []).length ? F.bomCostPair(it) : 0, lab = F.labourPerPair ? F.labourPerPair(a0.item, j.date) : 0;
       const colours = g.map(a => one(a, it, bomP, lab)), s = f => F.sum(colours, f), pairs = s(c => c.pairs), mat = s(c => c.mat), labour = s(c => c.labour), oh = s(c => c.oh), charged = mat + labour + oh;
       const remLab = s(c => c.remLab), remMat = s(c => c.remMat), keys = new Set(g.map(a => a.key)), det = { Material: {}, Labour: {}, Overhead: {}, Adjustment: {} };
       g.forEach(a => Object.keys(det).forEach(c => Object.entries((a.det || {})[c] || {}).forEach(([lab, v]) => { det[c][lab] = (det[c][lab] || 0) + v; })));
       return { id: id + '|' + a0.item, item: a0.item, it, g, colours, pairs, packs: s(c => c.packs), relPairs: s(c => c.relPairs), rel: s(c => c.rel), wip: s(c => c.wip), mat, labour, oh, charged, perPair: Math.round(charged / Math.max(1, pairs)),
-        bomP, lab, stdPair: bomP + lab, remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, pairs)), sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0, logs: logs.filter(l => keys.has(F.key(l.item, l.variant))), det };
+        bomP, lab, stdPair: bomP + lab, remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, pairs)), sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0, logs: logs.filter(l => keys.has(F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || ''))), det };
     });
   };
   /* each colour with its production status: ● green complete · ● amber part made · ● grey not started · ● blue released */
