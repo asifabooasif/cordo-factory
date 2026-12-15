@@ -8,6 +8,9 @@
   <meta name="apple-mobile-web-app-title" content="CORDO">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="same-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://accounts.google.com; connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://apis.google.com https://accounts.google.com https://script.google.com https://script.googleusercontent.com https://*.firebaseio.com wss://*.firebaseio.com; frame-src https://cordo-factory.firebaseapp.com https://factory-manager-1b5fa.firebaseapp.com https://accounts.google.com https://apis.google.com https://drive.google.com https://docs.google.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://accounts.google.com; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:; manifest-src 'self'">
+  <meta http-equiv="X-Content-Type-Options" content="nosniff">
+  <meta http-equiv="Permissions-Policy" content="camera=(self), microphone=(), geolocation=(), payment=(), usb=()">
   <meta name="theme-color" content="#1f1147">
   <link rel="icon" href="icons/icon.svg">
   <link rel="manifest" href="manifest.json">
@@ -41,6 +44,7 @@
 
   <!-- core -->
   <script src="js/core/util.js"></script>
+  <script src="js/core/secure.js"></script>
   <script src="js/core/store.js"></script>
   <script src="js/core/ledger.js"></script>
   <script src="js/core/tx.js"></script>
@@ -111,6 +115,6 @@
 <script src="js/modules/tabsplus.js"></script>
 <script src="js/modules/nav.js"></script>
 <script src="js/modules/topnav.js"></script>
-  <script>F.boot(); if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").then(r => { r.addEventListener("updatefound", () => { const w = r.installing; w && w.addEventListener("statechange", () => { if (w.state === "activated" && navigator.serviceWorker.controller) { const t = document.createElement("div"); t.className = "toast ok"; t.style.cursor = "pointer"; t.textContent = "A new version is ready — click here to reload"; t.onclick = () => location.reload(); (document.getElementById("toasts") || document.body).appendChild(t); } }); }); }).catch(() => {});</script>
+  <script src="js/boot.js"></script>
 </body>
 </html>
