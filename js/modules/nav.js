@@ -87,5 +87,5 @@
     body.navc .stbar{left:64px}body.navc .nb{padding-left:0}body.navc .ni{justify-content:center;padding:7px 4px}body.navc .nic{font-size:16px}body.navc .nbd{position:absolute;top:0;right:2px;padding:0 4px;font-size:9px}body.navc .ng{justify-content:center}body.navc .ntools{justify-content:center}
   </style>`);
   rebuild();
-  F.navRebuild = rebuild;
+  F.navRebuild = rebuild; F.navIcon = ICON; F.navBadges = () => (F.fid ? badges() : {}); F.navAllowed = id => allowed(id); F.navFavs = () => fav(); F.navLabel = id => label(id);
 })(window.F);
