@@ -142,7 +142,7 @@
   F.jobArticleGroups = id => {
     const j = F.job(id), W = F.jobArtWip(id), logs = F.live('prd_logs').filter(l => l.job === id), S = F.jobColourStatus ? F.jobColourStatus(id) : {};
     /* labour still to do = process rate × pairs − piece work already entered (daily salaries are not piece work) */
-    const pieceOf = key => F.sum(logs.filter(l => F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.amount || 0);
+    const pieceOf = key => F.sum(logs.filter(l => F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.std != null ? l.std : (l.amount || 0));   /* the standard value of the work done (pay may have been changed) */
     const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = Math.max(0, bomP * a.pairs - a.Material);
       return { key: a.key, va: F.variant(a.variant) || {}, pairs: a.pairs, packs: a.packs, relPairs: a.relPairs, rel: a.rel, wip: a.wip, mat: a.Material, labour: a.Labour, oh: a.Overhead + a.Adjustment, charged, perPair: Math.round(charged / Math.max(1, a.pairs)), remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, a.pairs)), wipPair: a.wipPair, st: S[a.key] }; };
     return Object.values(F.by(W.arts, a => a.item)).map(g => { const a0 = g[0], it = a0.it || {}, bomP = (it.bom || []).length ? F.bomCostPair(it) : 0, lab = F.labourPerPair ? F.labourPerPair(a0.item, j.date) : 0;
