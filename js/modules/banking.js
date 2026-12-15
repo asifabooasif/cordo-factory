@@ -40,7 +40,7 @@
     rows.forEach(r => { if (!r.a || !(r.amt > 0)) throw new Error('Row ' + r.n + ': choose the expense head and enter the amount (or clear the row)'); });
     if (!rows.length) throw new Error('Type at least one expense');
     const total = F.sum(rows, r => r.amt);
-    if ((F.acct(acc) || {}).kind === 'cash' && F.bal(acc, { to: date }) < total && !F.ask('Cash in ' + F.acct(acc).name + ' would go below zero (' + F.m(F.bal(acc, { to: date })) + ' available, ' + F.m(total) + ' to pay). Post anyway?')) throw new Error('Cancelled');
+    if ((F.acct(acc) || {}).kind === 'cash' && F.bal(acc, { to: date }) < total ) throw new Error('Cash in ' + F.acct(acc).name + ' would go below zero (' + F.m(F.bal(acc, { to: date })) + ' available, ' + F.m(total) + ' to pay). Enter the cash that came in first, or pay from the bank.');
     const nos = [];
     rows.forEach(r => { const id = F.uid(), no = t.no('PV'), src = { t: 'voucher', id, no }, narr = 'Payment / expense' + (r.payee ? ' — ' + r.payee : '') + (r.memo ? ' · ' + r.memo : '');
       const je = t.post({ date, narr: no + ' ' + narr, src, lines: [{ a: r.a, dr: r.amt, memo: r.memo || '' }, { a: acc, cr: r.amt }] });
@@ -69,7 +69,7 @@
       if (!lines.length) throw new Error('Add at least one line'); total = F.sum(lines, l => l.amount);
       jl = kind === 'payment' ? lines.map(l => ({ a: l.a, dr: l.amount, memo: l.memo })).concat([{ a: acc, cr: total }]) : [{ a: acc, dr: total }].concat(lines.map(l => ({ a: l.a, cr: l.amount, memo: l.memo })));
     }
-    if ((F.acct(acc) || {}).kind === 'cash' && kind !== 'receipt' && F.bal(acc, { to: date }) < total && !F.ask('Cash in ' + F.acct(acc).name + ' would go below zero. Post anyway?')) throw new Error('Cancelled');
+    if ((F.acct(acc) || {}).kind === 'cash' && kind !== 'receipt' && F.bal(acc, { to: date }) < total ) throw new Error('Cash in ' + F.acct(acc).name + ' would go below zero (' + F.m(F.bal(acc, { to: date })) + ' available). Enter the cash that came in first, or pay from the bank.');
     const narr = F.val('vc_n') || (KIND[kind] + (F.val('vc_payee') ? ' — ' + F.val('vc_payee') : ''));
     const je = t.post({ date, narr: no + ' ' + narr, src, lines: jl });
     if (kind === 'payment') { const sh = F.readAlloc('va', null); if (sh) F.txAllocate(t, je, sh); }
