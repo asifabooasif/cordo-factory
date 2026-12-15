@@ -145,12 +145,15 @@
       const remLab = Math.max(0, lab * pairs - labour), remMat = Math.max(0, bomP * pairs - mat), est = Math.round((charged + remLab + remMat) / Math.max(1, pairs));
       const keys = new Set(g.map(a => a.key)), lg = logs.filter(l => keys.has(F.key(l.item, l.variant)));
       const det = P ? P.det : a0.det;
-      return { id: byArt ? id + '|' + a0.item : id + '|' + a0.key, item: a0.item, it, g, colours: g.map(a => ({ va: F.variant(a.variant) || {}, pairs: a.pairs, relPairs: a.relPairs, packs: a.packs })),
+      return { id: byArt ? id + '|' + a0.item : id + '|' + a0.key, item: a0.item, it, g, colours: g.map(a => ({ key: a.key, va: F.variant(a.variant) || {}, pairs: a.pairs, relPairs: a.relPairs, packs: a.packs })),
         pairs, packs: F.sum(g, a => a.packs), relPairs: F.sum(g, a => a.relPairs), rel: F.sum(g, a => a.rel), wip: F.sum(g, a => a.wip), mat, labour, oh: oh + adj, adj, charged, perPair: Math.round(charged / Math.max(1, pairs)),
         bomP, lab, stdPair: bomP + lab, remLab, remMat, est, sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0, piece: F.sum(lg, l => l.amount), logs: lg, det, wipPair: a0.wipPair };
     });
   };
-  const colourChips = r => r.colours.map(c => `<span class="sm" style="white-space:nowrap">${c.va.color ? '<i class="cdot" style="background:' + F.colorCss(c.va.color) + '"></i>' + F.esc(c.va.color) : 'no colour'} ${c.pairs}</span>`).join(' · ');
+  /* each colour with its production status: ● green complete · ● amber part made · ● grey not started · ● blue released */
+  const colourChips = r => { const S = F.jobColourStatus ? F.jobColourStatus(r.id.split('|')[0]) : {};
+    return r.colours.map(c => { const st = S[c.key]; return `<span class="sm" style="white-space:nowrap" title="${st ? F.esc(st.tip) : ''}">${st ? `<i class="sdot ${st.cls}"></i>` : ''}${c.va.color ? F.esc(c.va.color) : 'no colour'} ${st && st.cls === 's-part' ? `<b>${st.fin}</b>/` : ''}${c.pairs}</span>`; }).join(' · ')
+      + (F.jobArtStatusLine ? F.jobArtStatusLine(r, S) : ''); };
   F.jobArtTable = (id, open) => { const R = F.jobArticleGroups(id), byArt = F.costByArticle();
     return `<div class="pbar"><span class="muted sm">${byArt ? 'Costed by <b>article number</b> — every colour of an article has the same cost per pair.' : 'Costed by <b>colour</b> — each colour keeps its own cost.'}</span><button class="btn sm" data-act="jaCostBy">${byArt ? 'Cost each colour apart' : 'Cost by article number'}</button></div>`
       + F.table([['Article', r => `<b>${F.esc(r.it.code || '')}</b> ${F.esc(r.it.name || '')}<br><small>${colourChips(r)}</small><br><small class="muted">${F.esc(r.it.sub || '')}</small>`], ['Pairs', r => r.pairs, 'r', rs => F.sum(rs, r => r.pairs)], ['Released', r => r.relPairs + (r.rel ? `<br><small class="muted">${F.m(r.rel)}</small>` : ''), 'r', rs => F.sum(rs, r => r.relPairs)],

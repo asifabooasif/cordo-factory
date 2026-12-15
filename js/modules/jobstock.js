@@ -57,7 +57,7 @@
     if (!lines.length) return cont();
     F.run('jirel', t => { const r = F.txRelease(t, j, date, lines); t.note(`<p>Released ${r.pairs} pairs (${r.no}) · ${m(r.value)} · ${m(r.perPair)} / pair.</p>`); }, 'Released').then(ok => { if (ok) cont(); }); };
   /* ---------- Articles tab: releases per article + pairs waiting ---------- */
-  const at = F.jobArtTable; if (at) F.jobArtTable = (id, open) => { let h = at(id, open); try { const S = F.jobStock(id), rels = F.live('prd_releases').filter(r => r.job === id && r.status !== 'cancelled').sort((a, b) => (a.date + a.no).localeCompare(b.date + b.no));
+  const at = F.jobArtTable; if (at) F.jobArtTable = (id, open) => { let h = at(id, open); try { h = h.replace('</table>', '</table>' + F.jobStatusLegend()); const S = F.jobStock(id), rels = F.live('prd_releases').filter(r => r.job === id && r.status !== 'cancelled').sort((a, b) => (a.date + a.no).localeCompare(b.date + b.no));
       const L = rels.flatMap(r => r.lines.map(l => ({ r, l })));
       h += `<div class="card"><h3>Releases to finished-goods stock</h3>` + F.table([['Release', x => esc(x.r.no) + (x.r.auto ? ' <small class="muted">auto</small>' : '')], ['Date', x => F.fd(x.r.date)], ['Article / colour', x => esc(F.skuLabel(x.l.item, x.l.variant))], ['Packs', x => x.l.packs, 'r', r => F.sum(r, x => x.l.packs)], ['Pairs', x => x.l.pairs, 'r', r => F.sum(r, x => x.l.pairs)], ['Value', x => m(x.l.value || 0), 'r', r => m(F.sum(r, x => x.l.value || 0))], ['Cost / pair', x => m(Math.round((x.l.value || 0) / Math.max(1, x.l.pairs))), 'r']], L, { filter: false, empty: 'Nothing released yet.' })
         + (S.inJob ? `<h3 style="margin-top:12px">Finished in the job, not released yet</h3>` + F.table([['Article / colour', x => esc(artLabel(x.key))], ['Pairs', x => x.inJob, 'r', r => F.sum(r, x => x.inJob)], ['Whole packs', x => x.inJobPacks, 'r'], ['Cost / pair today', x => m(x.estPair), 'r'], ['Value at job cost', x => m(x.inJob * x.estPair), 'r', r => m(F.sum(r, x => x.inJob * x.estPair))]], S.rows.filter(x => x.inJob > 0), { filter: false }) + (open ? `<div class="pa"><button class="btn edit" data-act="fgAsk" data-id="${id}">📦 Release to stock</button></div>` : '') : '')
@@ -70,4 +70,15 @@
   const di = F.dataIssues; if (di) F.dataIssues = () => { const I = di(); try { const L = stalePairs(); if (L.length) I.push({ area: 'data', key: 'dt-jobpairs', sev: 'warn', t: 'Planned pairs of ' + L.length + ' job' + (L.length > 1 ? 's do' : ' does') + ' not match their articles', what: 'A pack size (size run) was changed after the job was made, so the job total is old. Fix recounts each job from its articles × today\'s pack size.', list: L.map(j => j.no + ': ' + j.pairs + ' → ' + F.jobPairsNow(j)), fix: 'dataFixJobPairs', go: 'jobs' }); } catch (e) { } return I; };
   /* after an article's pack size changes, recount the jobs that use it */
   const isv = F.act.itemSave; if (isv) F.act.itemSave = function () { const r = isv.apply(this, arguments); Promise.resolve(r).then(() => setTimeout(() => { const L = stalePairs().filter(j => j.status === 'open'); if (L.length) F.db.commit(L.map(j => ({ col: 'prd_jobs', rec: Object.assign(F.clone(j), { pairs: F.jobPairsNow(j) }) }))).catch(() => { }); }, 300)); return r; };
+
+  /* ---------- production status of each article / colour ---------- */
+  F.jobColourStatus = jid => { const out = {}; let fl; try { fl = F.jobFlow(jid); } catch (e) { return out; }
+    fl.forEach(x => { const plan = x.planned || 0, fin = Math.min(plan, x.finished || 0), rel = x.released || 0, inp = x.inProcess || 0;
+      const st = rel >= plan && plan ? { cls: 's-rel', label: 'released' } : fin >= plan && plan ? { cls: 's-done', label: 'complete' } : fin > 0 || inp > 0 ? { cls: 's-part', label: 'part made' } : { cls: 's-none', label: 'not started' };
+      out[x.key] = Object.assign(st, { fin, plan, rel, inp, tip: `${st.label} — finished ${fin} of ${plan} pairs${inp ? ', ' + inp + ' in process' : ''}${rel ? ', released ' + rel : ''}` }); });
+    return out; };
+  F.jobArtStatusLine = (r, S) => { const L = r.colours.map(c => S[c.key]).filter(Boolean); if (!L.length) return ''; const n = k => L.filter(x => x.cls === k).length, fin = F.sum(L, x => x.fin), plan = F.sum(L, x => x.plan);
+    const all = n('s-done') + n('s-rel') === L.length;
+    return `<br><small class="${all ? 'good' : 'muted'}">${all ? '✓ all ' + L.length + ' colour' + (L.length > 1 ? 's' : '') + ' complete' : [n('s-done') + n('s-rel') ? (n('s-done') + n('s-rel')) + ' complete' : '', n('s-part') ? n('s-part') + ' part made' : '', n('s-none') ? n('s-none') + ' not started' : ''].filter(Boolean).join(' · ')} — ${fin}/${plan} pairs finished</small>`; };
+  F.jobStatusLegend = () => '<p class="sm muted"><i class="sdot s-done"></i>complete <i class="sdot s-part"></i>part made (finished / planned) <i class="sdot s-none"></i>not started <i class="sdot s-rel"></i>released to stock</p>';
 })(window.F);
