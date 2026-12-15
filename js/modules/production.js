@@ -233,7 +233,7 @@
     });
     t.audit('post', 'prd_logs', date, rows.length + ' lines');
   }, 'Production posted').then(ok => { if (ok) { F.close(); F.render(); } });
-  F.act.logCancel = id => { if (!F.ask('Cancel this production line?')) return; F.run('logc', t => { const l = F.get('prd_logs', id); if (l.run) throw new Error('Already paid in a payroll run'); t.voidJe(l.je); t.put('prd_logs', Object.assign(F.clone(l), { status: 'cancelled' })); }, 'Cancelled').then(() => F.render()); };
+  F.act.logCancel = id => { if (!F.ask('Cancel this production line?')) return; F.run('logc', t => { const l = F.get('prd_logs', id); if (l.run) throw new Error('Already paid in a payroll run'); if (l.je) t.voidJe(l.je); t.put('prd_logs', Object.assign(F.clone(l), { status: 'cancelled' })); }, 'Cancelled').then(() => F.render()); };
 
   /* ======================= JOB COST ALLOCATION ======================= */
   F.route('alloc', {
