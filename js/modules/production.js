@@ -75,14 +75,18 @@
     const iss = kind === 'return' ? issued(job.id) : null;
     lines.forEach(l => {
       let v;
-      if (kind === 'return') { const x = iss[F.key(l.item, l.variant)]; if (!x || x.qty < l.qty - 1e-9) throw new Error('Cannot return more ' + F.skuLabel(l.item, l.variant) + ' than was issued to the job (' + F.qf(x ? x.qty : 0) + ')'); v = Math.round(x.value * l.qty / x.qty); t.in({ date, item: l.item, variant: l.variant, qty: l.qty, value: v, type: 'return from job', src, job: job.id }); jl.push({ a: F.stockAcc(l.item), dr: v, it: l.item }, { a: '1310', cr: v, j: job.id, memo: 'Material' }); }
+      if (kind === 'return') { const x = iss[F.key(l.item, l.variant)]; if (!x || x.qty < l.qty - 1e-9) throw new Error('Cannot return more ' + F.skuLabel(l.item, l.variant) + ' than was issued to the job (' + F.qf(x ? x.qty : 0) + ')'); v = Math.round(x.value * l.qty / x.qty); t.in({ date, item: l.item, variant: l.variant, qty: l.qty, value: v, type: 'return from job', src, job: job.id }); jl.push({ a: F.stockAcc(l.item), dr: v, it: l.item }, { a: '1310', cr: v, j: job.id, it: l.item, memo: 'Material' }); }
       else if (l.allow) {
         /* allowance: charge exactly the Rs amount, take the matching quantity out at average cost */
         const st = t.stock(l.item, l.variant); if (!(l.amt > 0)) throw new Error('Allowance amount missing for ' + F.skuLabel(l.item, l.variant));
         if (!(st.qty > 0) || l.amt > st.value || l.qty >= st.qty) throw new Error('Not enough ' + F.skuLabel(l.item, l.variant) + ' for the allowance: Rs ' + F.m(l.amt) + ' needed, stock worth Rs ' + F.m(Math.max(0, st.value)) + ' (' + F.qf(st.qty) + '). Buy more first or issue less.');
         v = t.out({ date, item: l.item, variant: l.variant, qty: l.qty, value: l.amt, type: 'allowance to job', src, job: job.id }); jl.push({ a: '1310', dr: v, j: job.id, it: l.item, memo: 'Material' }, { a: F.stockAcc(l.item), cr: v, it: l.item });
       }
-      else { v = t.out({ date, item: l.item, variant: l.variant, qty: l.qty, type: 'issue to job', src, job: job.id }); jl.push({ a: '1310', dr: v, j: job.id, it: l.item, memo: 'Material' }, { a: F.stockAcc(l.item), cr: v, it: l.item }); }
+      else { v = t.out({ date, item: l.item, variant: l.variant, qty: l.qty, type: 'issue to job', src, job: job.id });
+        /* issued for articles just added to the job: the material belongs to those articles only */
+        const tg = kind === 'issue' && F.S._issTag && F.S._issTag.job === job.id && F.S._issTag.tags[l.item], tw = tg && F.split(v, tg.map(x => x.w));
+        if (tw && F.sum(tg, x => x.w) > 0) tg.forEach((x, i) => { if (tw[i]) jl.push({ a: '1310', dr: tw[i], j: job.id, ja: x.key, it: l.item, memo: 'Material' }); }); else jl.push({ a: '1310', dr: v, j: job.id, it: l.item, memo: 'Material' });
+        jl.push({ a: F.stockAcc(l.item), cr: v, it: l.item }); }
       out.push({ item: l.item, variant: l.variant, qty: l.qty, value: v, allow: !!l.allow });
     });
     const je = t.post({ date, narr: (kind === 'return' ? 'Material return ' : 'Material issue ') + no + ' — ' + job.no + (note ? ' · ' + note : ''), src, lines: jl });
