@@ -31,10 +31,12 @@ function serve() {
   return new Promise(res => {
     if (!BUNDLED) return res();
     const srv = http.createServer((req, rsp) => {
-      let p = decodeURIComponent((req.url || '/').split('?')[0]); if (p === '/') p = '/index.html';
+      /* only this computer, only GET, never outside the app folder (also blocks DNS-rebinding) */
+      if (!/^(localhost|127\.0\.0\.1):\d+$/.test(req.headers.host || '') || !['GET', 'HEAD'].includes(req.method)) { rsp.writeHead(403); return rsp.end(); }
+      let p; try { p = decodeURIComponent((req.url || '/').split('?')[0]); } catch (e) { rsp.writeHead(400); return rsp.end(); } if (p === '/') p = '/index.html';
       const f = path.normalize(path.join(APPDIR, p));
-      if (!f.startsWith(APPDIR)) { rsp.writeHead(403); return rsp.end(); }
-      fs.readFile(f, (err, buf) => { if (err) { rsp.writeHead(404); return rsp.end('Not found'); } rsp.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); rsp.end(buf); });
+      if (f !== APPDIR && !f.startsWith(APPDIR + path.sep)) { rsp.writeHead(403); return rsp.end(); }
+      fs.readFile(f, (err, buf) => { if (err) { rsp.writeHead(404); return rsp.end('Not found'); } rsp.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups' }); rsp.end(buf); });
     });
     srv.on('error', e => { dialog.showErrorBox('CORDO', 'Port ' + PORT + ' is in use by another program, so the app cannot start.\n\n' + e.message); app.quit(); });
     srv.listen(PORT, '127.0.0.1', res);
@@ -115,8 +117,11 @@ function create() {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (!url || url === 'about:blank') return { action: 'allow', overrideBrowserWindowOptions: { width: 980, height: 1100, title: 'Print preview', webPreferences: { contextIsolation: true, sandbox: true } } };
     if (authHost(url) || isOurs(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, parent: win } };
-    shell.openExternal(url); return { action: 'deny' };
+    openOut(url); return { action: 'deny' };
   });
+  /* the main window never leaves CORDO: other pages open in the normal browser */
+  win.webContents.on('will-navigate', (e, url) => { if (isOurs(url) || authHost(url)) return; e.preventDefault(); openOut(url); });
+  win.webContents.on('will-attach-webview', e => e.preventDefault());
   /* self-recovery: a crashed or frozen screen reloads instead of leaving a dead window */
   win.webContents.on('render-process-gone', (e, d) => { if (d && d.reason === 'clean-exit') return; setTimeout(() => { if (!win.isDestroyed()) win.loadURL(START); }, 800); });
   win.on('unresponsive', () => { dialog.showMessageBox(win, { type: 'warning', buttons: ['Wait', 'Reload'], defaultId: 0, cancelId: 0, title: 'CORDO is not responding', message: 'The screen is not responding.', detail: 'Saved entries are safe. Reload the screen?' }).then(r => { if (r.response === 1 && !win.isDestroyed()) win.reload(); }).catch(() => { }); });
@@ -148,13 +153,15 @@ let updater = null, manualCheck = false;
 function checkUpdates(manual) { if (!updater) { if (manual) dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'Updates are not available in this copy', detail: 'Install CORDO from the Setup file to get automatic updates.' }).catch(() => { }); return; } manualCheck = !!manual; updater.checkForUpdates().catch(() => { }); }
 async function repair() { const r = await dialog.showMessageBox(mainWin, { type: 'question', buttons: ['Repair', 'Cancel'], defaultId: 0, cancelId: 1, title: 'Repair CORDO', message: 'Clear the cached copy and reload?', detail: 'Your saved entries are kept (they are in the cloud and in the local database). Use this if screens behave strangely.' }); if (r.response !== 0) return; try { const { session } = require('electron'); await session.defaultSession.clearCache(); await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }); } catch (e) { } if (mainWin) mainWin.loadURL(START); }
 ipcMain.handle('desk:update', e => { if (!trusted(e)) throw new Error('Not allowed'); checkUpdates(true); return true; });
+/* only web links, mail and phone/WhatsApp leave the app — never file:, smb: or program links */
+const openOut = u => { try { const p = new URL(u).protocol; if (['https:', 'http:', 'mailto:', 'tel:', 'whatsapp:'].includes(p)) shell.openExternal(u); } catch (e) { } };
 const trusted = e => { try { return isOurs(e.senderFrame.url); } catch (x) { return false; } };
 
 /* ---------- desktop bridge: backups ---------- */
 ipcMain.handle('desk:backup', (e, p) => {
   if (!trusted(e)) throw new Error('Not allowed');
-  const safe = s => String(s || 'company').replace(/[^\w .-]/g, '_').slice(0, 60), dir = path.join(dataDir(), 'backups', safe(p.company));
-  fs.mkdirSync(dir, { recursive: true }); const f = path.join(dir, safe(p.name)); fs.writeFileSync(f, p.json);
+  const safe = s => String(s || 'company').replace(/[^\w .-]/g, '_').replace(/^[. ]+/, '').slice(0, 60) || 'file', dir = path.join(dataDir(), 'backups', safe(p.company));
+  fs.mkdirSync(dir, { recursive: true }); const f = path.join(dir, safe(p.name)); if (path.relative(path.join(dataDir(), 'backups'), f).startsWith('..')) throw new Error('Bad file name'); fs.writeFileSync(f, String(p.json || ''));
   const old = fs.readdirSync(dir).filter(x => x.endsWith('.json')).sort(); old.slice(0, Math.max(0, old.length - 60)).forEach(x => { try { fs.unlinkSync(path.join(dir, x)); } catch (er) { } });
   return { path: f, kept: Math.min(old.length, 60) };
 });

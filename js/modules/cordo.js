@@ -67,7 +67,7 @@
          (the normal gap is learnt while the page looks normal; browser zoom resets it);
      2 · a debugger trap — it only stops when the tools are open, and keeps stopping them every second.
      Either one locks the system. In the cloud version the user is signed out after 10 seconds. */
-  const probe = new Function('debugger');
+  const probe = function () { debugger; };   /* no eval — allowed by the content security policy */
   let base = null, since = 0, outTimer = null;
   const gaps = () => ({ w: window.outerWidth - window.innerWidth, h: window.outerHeight - window.innerHeight, dpr: window.devicePixelRatio, ow: window.outerWidth, oh: window.outerHeight });
   const learn = g => { if (!base || base.dpr !== g.dpr || base.ow !== g.ow || base.oh !== g.oh) { if (!base || (g.w < 160 && g.h < 220)) base = g; } };
