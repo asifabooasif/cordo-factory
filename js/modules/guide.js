@@ -97,7 +97,7 @@ Every save is checked in the data layer, so no screen can skip these:
 - **Dates** — nothing before the opening date; not more than 3 days ahead; older than 7 days needs a reason (kept on the entry and in the Audit Trail). Change the days in Security Center → Settings.
 - **Unusual amounts** — price 0, a price far from the article price, selling below cost, a supplier rate far from the average cost, a payment much bigger than usual → "please check". Saving anyway is logged.
 - **Double entries** — the same customer / supplier, amount and day entered again within 24 hours asks first.
-- **Cash in hand never below zero** — staff are stopped; the owner may continue with a reason.
+- **Cash in hand below zero** — a strong warning shows the day and the shortfall; you can still save with a reason (kept in the audit log and shown in the Brain; staff saves also alert the owner).
 - **Cancelling needs a reason** — staff can cancel only what was entered today; older entries go to the owner for approval.
 - **Daily cash count** (Money → Cash count) — count notes and coins; the difference goes to 6920 Cash over / short with a reason.
 - **Owner approvals** — set limits (money paid out, discount %, stock adjustments, sales returns, journals, pay-rate changes). Staff press Save → "Send to the owner"; the owner opens Security Center → **Approvals** → Approve / Reject; staff press Save again. Each approval works once.
