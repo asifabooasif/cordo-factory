@@ -187,7 +187,15 @@
   F.isWageWorker = e => e.payType === 'daily' || e.payType === 'piece';
   F.doesPiece = e => F.isWageWorker(e) || !!e.piece;
   /* rate / allowance in force on a date (salary history) */
-  const hOn = (e, d, k) => { const h = (e.rateHistory || []).filter(x => x.from).sort((a, b) => a.from.localeCompare(b.from)).find(x => d < x.from); return h && h[k] != null ? h[k] : e[k]; };
+  /* pay versions: [{from, payType, rate, allowance}] — the first one has from '' (since joining); each later one applies from its date.
+     Built from the old "rateHistory" (old values valid before a date) when an employee has no versions yet. */
+  F.payVersions = e => { if (!e) return []; if (Array.isArray(e.rates) && e.rates.length) return e.rates.slice().sort((a, b) => (a.from || '').localeCompare(b.from || ''));
+    const h = (e.rateHistory || []).filter(x => x.from).sort((a, b) => a.from.localeCompare(b.from)), cur = { payType: e.payType, rate: e.rate || 0, allowance: e.allowance || 0 };
+    if (!h.length) return [Object.assign({ from: '' }, cur)];
+    return h.map((x, i) => ({ from: i ? h[i - 1].from : '', payType: x.payType || e.payType, rate: x.rate || 0, allowance: x.allowance || 0 })).concat([Object.assign({ from: h[h.length - 1].from }, cur)]); };
+  const hOn = (e, d, k) => { const V = F.payVersions(e); let v = V[0]; V.forEach(x => { if (!x.from || x.from <= d) v = x; }); return v && v[k] != null ? v[k] : e[k]; };
+  /* old-style history kept in step for anything that still reads it */
+  const histOf = V => V.slice(1).map((v, i) => ({ from: v.from, payType: V[i].payType, rate: V[i].rate, allowance: V[i].allowance || 0 }));
   F.rateOn = (e, d) => hOn(e, d || F.today(), 'rate') || 0;
   F.allowOn = (e, d) => hOn(e, d || F.today(), 'allowance') || 0;
   const pb = e => `<span class="bd ${{ daily: '', piece: 'y', dailysal: 'b', weekly: 'b', monthly: 'g' }[e.payType] || ''}">${F.PAYSHORT[e.payType] || e.payType}</span>${e.piece && !F.isWageWorker(e) ? ' <span title="also does piece work">🧵</span>' : ''}`;
@@ -218,7 +226,7 @@
       <div class="row3">${F.fld('Joined (first day — can be blank)', F.inp('em_join', p.join || '', { type: 'date' }))}${F.fld('Last working day (leaving)', F.inp('em_left', p.left || '', { type: 'date' }))}${F.fld('EPF number', F.inp('em_epfno', p.epfNo || ''))}${F.fld('Bank & account (salary transfer)', F.inp('em_bank', p.bank || ''))}</div>
       <label class="sm" id="em_pcw"><input type="checkbox" id="em_pc" ${p.piece ? 'checked' : ''}> 🧵 Also does piece-rate production work (paid in the weekly wage runs, separate from the salary)</label><br>
       <label class="sm"><input type="checkbox" id="em_epf" ${p.epf ? 'checked' : ''}> EPF / ETF member</label> &nbsp; <label class="sm"><input type="checkbox" id="em_act" ${p.active !== false ? 'checked' : ''}> Active</label>
-      ${id && (p.rateHistory || []).length ? `<h3 style="margin-top:12px">Salary history</h3>${F.table([['Until', h => F.fd(F.addDays(h.from, -1))], ['Category', h => F.PAYSHORT[h.payType] || h.payType], ['Rate', h => F.m(h.rate), 'r'], ['Allowance', h => F.m(h.allowance || 0), 'r']], p.rateHistory, { filter: false })}` : ''}
+      ${id && F.payVersions(p).length > 1 ? (PV => `<h3 style="margin-top:12px">Pay history</h3>${F.table([['Applies from', (v, i) => v.from ? F.fd(v.from) : 'start'], ['Until', v => { const nx = PV[PV.indexOf(v) + 1]; return nx ? F.fd(F.addDays(nx.from, -1)) : '<b>now</b>'; }], ['Category', v => F.PAYSHORT[v.payType] || v.payType], ['Rate', v => F.m(v.rate), 'r'], ['Allowance', v => F.m(v.allowance || 0), 'r'], ['', v => v.from ? `<button class="btn sm danger" data-act="emVerDel" data-id="${id}|${v.from}" title="Remove this change">✕</button>` : '']], PV, { filter: false })}<p class="muted sm">To fix a wrong date: enter the same rate with the right date in "Rate change applies from" and save — the latest change moves to that date. ✕ removes a change (the rate before it applies again).</p>`)(F.payVersions(p)) : ''}
       <div class="note" id="em_help"></div>`,
       `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="empSave" data-id="${id || ''}">Save</button>`, 'md');
     F.on.emPt(F.$('em_pt'));
@@ -230,11 +238,20 @@
     if (pt !== 'piece' && pt !== 'daily' && !rate) return F.toast('Enter the ' + (pt === 'monthly' ? 'monthly salary' : pt === 'weekly' ? 'weekly salary' : 'daily rate'), 'err');
     const nic = F.val('em_nic'); if (nic && F.rows('mst_employees').some(e => e.id !== id && e.nic === nic)) return F.toast('NIC already registered', 'err');
     F.run('emp', t => {
-      const p = id ? F.clone(F.emp(id)) : { code: t.no('EMP') }, allow = F.c(F.val('em_allow')), hist = p.rateHistory || [];
-      if (id && (p.rate !== rate || p.payType !== pt || (p.allowance || 0) !== allow)) hist.push({ from: F.val('em_eff') || F.today(), payType: p.payType, rate: p.rate, allowance: p.allowance || 0 });
-      Object.assign(p, { name, nic, phone: F.val('em_ph'), dept: F.val('em_dept'), payType: pt, rate, allowance: allow, target: F.val('em_tg'), advInstall: F.c(F.val('em_inst')), piece: pt === 'daily' || pt === 'piece' ? true : F.chk('em_pc'), join: F.val('em_join'), left: F.val('em_left') || '', epfNo: F.val('em_epfno'), bank: F.val('em_bank'), epf: F.chk('em_epf'), active: F.chk('em_act'), rateHistory: hist });
-      t.put('mst_employees', p); t.audit(id ? 'update' : 'create', 'mst_employees', p.code, name);
+      const p = id ? F.clone(F.emp(id)) : { code: t.no('EMP') }, allow = F.c(F.val('em_allow')), eff = F.val('em_eff') || F.today();
+      let V = id ? F.payVersions(p) : [], note = '';
+      const cur = { payType: pt, rate, allowance: allow }, last = V[V.length - 1], same = last && last.payType === pt && (last.rate || 0) === rate && (last.allowance || 0) === allow;
+      if (!id) V = [Object.assign({ from: '' }, cur)];
+      else if (!same) { const keep = V.filter(v => !v.from || v.from < eff); if (keep.length < V.length) note = ' (later changes from ' + V.filter(v => v.from >= eff).map(v => F.fd(v.from)).join(', ') + ' replaced)'; V = keep.concat([Object.assign({ from: eff }, cur)]); if (V.length === 1) V[0].from = ''; note = 'pay from ' + F.fd(eff) + ': ' + F.m(rate) + note; }
+      else if (last.from && last.from !== eff) { const prev = V[V.length - 2]; if (prev && prev.from && eff <= prev.from) throw new Error('That date is before the change of ' + F.fd(prev.from) + ' — remove that change first (✕ in Pay history)'); note = 'change date moved ' + F.fd(last.from) + ' → ' + F.fd(eff); V = V.slice(0, -1).concat([Object.assign({}, last, { from: eff })]); }
+      const hist = histOf(V);
+      Object.assign(p, { name, nic, phone: F.val('em_ph'), dept: F.val('em_dept'), payType: pt, rate, allowance: allow, target: F.val('em_tg'), advInstall: F.c(F.val('em_inst')), piece: pt === 'daily' || pt === 'piece' ? true : F.chk('em_pc'), join: F.val('em_join'), left: F.val('em_left') || '', epfNo: F.val('em_epfno'), bank: F.val('em_bank'), epf: F.chk('em_epf'), active: F.chk('em_act'), rateHistory: hist, rates: V });
+      t.put('mst_employees', p); t.audit(id ? 'update' : 'create', 'mst_employees', p.code, name + (note ? ' — ' + note : ''));
     }).then(ok => { if (ok) { F.close(); F.render(); } });
+  };
+  F.act.emVerDel = key => { const [id, from] = key.split('|'), e = F.emp(id); if (!e) return; const V = F.payVersions(e), k = V.findIndex(v => v.from === from); if (k < 1) return;
+    if (!F.ask('Remove the pay change of ' + F.fd(from) + ' (' + F.m(V[k].rate) + ')?\n\n' + (V[k - 1] ? 'From then on ' + F.m(V[k - 1].rate) + (k + 1 < V.length ? ' until ' + F.fd(F.addDays(V[k + 1].from, -1)) : '') + ' applies again.' : '') + '\nPay runs already posted do not change.')) return;
+    F.run('emvd', t => { const N = V.filter((v, i) => i !== k), L = N[N.length - 1], p = Object.assign(F.clone(e), { rates: N, rateHistory: histOf(N), payType: L.payType, rate: L.rate, allowance: L.allowance || 0 }); t.put('mst_employees', p); t.audit('update', 'mst_employees', e.code, e.name + ' — pay change of ' + F.fd(from) + ' removed'); }, 'Pay change removed').then(ok => { if (ok) { F.close(); F.act.empEdit && F.act.empEdit(id); } });
   };
   /* expense account for a part of pay. kind: basic | ot | epf ; charge: direct | oh | adm | sales | <job> | split */
   F.payAcc = (e, kind, charge) => {
