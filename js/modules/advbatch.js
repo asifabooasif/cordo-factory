@@ -18,7 +18,7 @@
     F.$$('.abm').forEach(x => x.addEventListener('input', re)); F.$('ab_q').addEventListener('input', e => { const q = e.target.value.trim().toLowerCase(); F.$$('#ab_t tr[data-n]').forEach(r => { r.style.display = !q || r.dataset.n.includes(q) ? '' : 'none'; }); }); };
   F.act.advBatchSave = () => F.run('advb', t => { const date = F.val('ab_d'), acc = F.val('ab_acc'), kind = F.val('ab_k'), note = F.val('ab_n'); if (!date || !acc) throw new Error('Choose the date and the account');
     const L = F.$$('.abm').map(x => ({ emp: x.dataset.e, amount: F.c(x.value), inst: F.c((F.$$('.abi').find(y => y.dataset.e === x.dataset.e) || {}).value || 0) })).filter(x => x.amount > 0); if (!L.length) throw new Error('Type an amount for at least one worker');
-    const total = F.sum(L, x => x.amount); if ((F.acct(acc) || {}).kind === 'cash' && F.bal(acc, { to: date }) < total ) throw new Error(((F.acct(acc) || {}).name || acc) + ' has ' + F.m(F.bal(acc, { to: date })) + ' on ' + F.fd(date) + ' — paying ' + F.m(total) + ' would take it below zero. Enter the cash that came in first, or pay from the bank.');
+    const total = F.sum(L, x => x.amount);
     const nos = []; L.forEach(x => { const id = F.uid(), no = t.no('ADV'), src = { t: 'advance', id, no }, nm = F.ename(x.emp);
       const je = t.post({ date, narr: KIND[kind] + ' ' + no + ' — ' + nm + (note ? ' · ' + note : ''), src, lines: kind === 'loan' ? [{ a: '1255', dr: x.amount, e: x.emp }, { a: acc, cr: x.amount }] : [{ a: '1250', dr: x.amount, e: x.emp }, { a: acc, cr: x.amount }] });
       t.put('pay_advances', { id, no, date, emp: x.emp, kind, amount: x.amount, acc, note, je: je.id, status: 'posted', batch: true });

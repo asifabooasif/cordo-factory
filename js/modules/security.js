@@ -117,8 +117,8 @@
       const twin = F.live(o.col).find(x => x.id !== d.id && (x.party || x.payee) === who && DUPC[o.col](x) === v && x.date === d.date && x.createdAt && Date.now() - new Date(x.createdAt) < 864e5);
       if (twin) warnI.add(`Looks like a double entry: ${twin.no} for ${F.pname(who) || who} of ${m(v)} on ${fd(d.date)} was entered ${String(twin.createdAt).slice(11, 16)} by ${F.who ? F.who(twin.createdBy || twin.updatedBy) : ''}.`); });
     /* 4 · cash in hand below zero */
-    if (S.noNegCash) { const ca = cashAcc(), delta = {}; ops.filter(o => o.col === 'acc_journal' && !o.del).forEach(o => { const e = ex(o), sg = e && !e.void && o.rec.void ? -1 : (e ? 0 : 1); if (!sg) return; (o.rec.lines || []).forEach(l => { if (ca.includes(l.a)) delta[l.a] = (delta[l.a] || 0) + sg * ((l.dr || 0) - (l.cr || 0)); }); });
-      Object.entries(delta).forEach(([a, dl]) => { const after = F.bal(a) + dl; if (dl < 0 && after < 0) { const msg = `${a} ${(F.acct(a) || {}).name || 'Cash'} would go to ${m(after)} — there is only ${m(F.bal(a))} in hand.`; if (own) { reasonI.add(msg + ' (owner: give a reason to continue)'); tags.push('negative cash'); } else block.add(msg + ' Record the money that came in first, or pay from the bank.'); } }); }
+    if (S.noNegCash && F.cashCheck) F.cashCheck(ops).forEach(x => {
+      reasonI.add(`⚠ CASH IN HAND WILL GO MINUS — ${x.a} ${x.name} ${x.from && x.from !== x.at ? `goes minus from ${fd(x.from)}, lowest ${m(x.bal)} on ${fd(x.at)}` : `becomes ${m(x.bal)} on ${fd(x.at)}`} (short by ${m(-x.bal)}). Real cash can't be below zero: usually money that came in (a receipt, bank withdrawal, owner's money) is not entered yet, or the date is wrong. Save only if you are sure — the reason is kept and shown in the Brain.`); tags.push('negative cash'); });
     /* 5 · cancellations */
     const canc = ops.filter(o => !o.del && CANCOLS.includes(o.col) && ex(o) && !['cancelled', 'void'].includes(ex(o).status) && ['cancelled', 'void'].includes(o.rec.status))
       .concat(ops.filter(o => o.col === 'acc_journal' && !o.del && ex(o) && !ex(o).void && o.rec.void && ((ex(o).src || {}).t === 'journal')));
