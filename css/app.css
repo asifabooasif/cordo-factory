@@ -356,3 +356,13 @@ table th{position:sticky;top:0;background:var(--s2);z-index:1;letter-spacing:.04
 /* job header */
 .jhead,.jfhead{border-radius:18px!important}
 @media (prefers-reduced-motion:reduce){.kpi,.btn,.card{transition:none}.toasts .toast{animation:none}}
+
+/* ---- job invoice studio (v3.29) ---- */
+.jis-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:14px;padding:18px 20px;border-radius:18px;background:linear-gradient(135deg,rgba(109,74,255,.12),rgba(56,189,248,.08));border:1px solid rgba(109,74,255,.18)}
+.jis-head h2{margin:2px 0;font-size:22px;letter-spacing:-.02em}.jis-ctl{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+table.jis td,table.jis th{vertical-align:middle}table.jis .jis-art td{background:linear-gradient(90deg,rgba(109,74,255,.09),transparent)!important;border-top:2px solid rgba(109,74,255,.18)}
+table.jis tr.jis-off td{opacity:.55}table.jis input{font-variant-numeric:tabular-nums}
+table.jis .good,.jis-bar .good{color:var(--ok)}table.jis .warn,.jis-bar .warn{color:var(--wa)}table.jis .bad,.jis-bar .bad{color:var(--er)}
+table.jis tfoot th{background:var(--s2);font-size:14px}
+.jis-bar{display:grid;grid-template-columns:160px 1fr 170px;gap:12px;align-items:center;margin:7px 0}.jis-bar .bar{height:12px}
+.jis-bar .bar i.good{background:linear-gradient(90deg,#16a34a,#4ade80)}.jis-bar .bar i.warn{background:linear-gradient(90deg,#d97706,#fbbf24)}.jis-bar .bar i.bad{background:linear-gradient(90deg,#dc2626,#f87171)}
