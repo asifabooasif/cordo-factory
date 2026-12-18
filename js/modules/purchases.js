@@ -26,8 +26,11 @@
   const linesTxt = (ls, n) => ls.slice(0, n || 4).map(l => `${F.esc((F.item(l.item) || {}).code || '?')}${l.variant ? ' ' + F.esc((F.variant(l.variant) || {}).color || '') : ''} × ${F.qf(l.qty)}`).join(', ') + (ls.length > (n || 4) ? ` +${ls.length - (n || 4)} more` : '');
   /* a cancelled GRN / bill must not leave its price as the item's "last purchase" (v3.28.1) */
   F.lastLiveBuy = (item, skip) => { const L = []; ['pur_grns', 'pur_bills'].forEach(c => F.rows(c).filter(d => d.id !== skip && !['cancelled', 'void'].includes(d.status)).forEach(d => (d.lines || []).filter(l => l.item === item && (l.rate || 0) > 0).forEach(l => L.push({ date: d.date, at: d.createdAt || '', rate: l.rate })))); L.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.at).localeCompare(String(b.at))); return L.length ? L[L.length - 1] : null; };
-  const fixBuy = (t, doc) => [...new Set((doc.lines || []).map(l => l.item))].forEach(i => { const it = F.item(i); if (!it || it.cat === F.FG) return; const lb = F.lastLiveBuy(i, doc.id); t.put('mst_items', Object.assign(F.clone(it), { buyPrice: lb ? lb.rate : 0, lastBuy: lb ? lb.date : '' })); });
-  const setLatest = (t, item, rate) => { const it = F.item(item); if (it && it.cat !== F.FG && rate > 0) t.put('mst_items', Object.assign(F.clone(it), { buyPrice: rate, lastBuy: today() })); };
+  /* only if this document set the price (same rate): go back to the last live purchase, else the price it had before, else the real average — never 0 */
+  const fixBuy = (t, doc) => [...new Set((doc.lines || []).map(l => l.item))].forEach(i => { const it = F.item(i); if (!it || it.cat === F.FG) return; const mine = (doc.lines || []).filter(l => l.item === i).map(l => l.rate); if (!mine.includes(it.buyPrice)) return;
+    const lb = F.lastLiveBuy(i, doc.id), back = lb ? lb.rate : (it.prevBuy || (F.lastAvgCost ? F.lastAvgCost(i, '') : 0) || it.buyPrice); if (back === it.buyPrice) return;
+    t.put('mst_items', Object.assign(F.clone(it), { buyPrice: back, lastBuy: lb ? lb.date : (it.prevBuyDate || '') })); });
+  const setLatest = (t, item, rate) => { const it = F.item(item); if (it && it.cat !== F.FG && rate > 0) t.put('mst_items', Object.assign(F.clone(it), { buyPrice: rate, lastBuy: today(), prevBuy: it.buyPrice !== rate ? (it.buyPrice || 0) : (it.prevBuy || 0), prevBuyDate: it.buyPrice !== rate ? (it.lastBuy || '') : (it.prevBuyDate || '') })); };
 
   /* ======================= PURCHASE ORDERS ======================= */
   F.route('porders', {
