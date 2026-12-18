@@ -31,7 +31,7 @@
   const build = (jid, keep) => { const j = F.job(jid), fl = F.jobFlow(jid), G = F.jobArticleGroups(jid), S = F.jobStock(jid), K = keep || {};
     const days = K.days != null ? K.days : paceDays(jid, fl), fpp = fixedPerPair(j, days);
     const rows = S.rows.map(x => { const g = G.find(r => r.item === x.item) || {}, c = (g.colours || []).find(y => y.key === x.key) || {}, pk = x.pk || 1, stockPk = Math.floor(x.inStock / pk), jobPk = x.inJobPacks || 0, old = (K.rows || []).find(r => r.key === x.key);
-      return { key: x.key, item: x.item, variant: x.variant, it: x.it, pk, stockPk, jobPk, avail: stockPk + jobPk, now: c.wipPair || c.perPair || g.perPair || 0, est: (g.est || 0) + fpp, st: c.st,
+      return { key: x.key, item: x.item, variant: x.variant, it: x.it, pk, stockPk, jobPk, avail: stockPk + jobPk, now: (F.jobRelPair ? F.jobRelPair(jid, x.key) : 0) || c.wipPair || c.perPair || g.perPair || 0, est: (g.est || 0) + fpp, st: c.st,
         qty: old ? Math.min(old.qty, stockPk + jobPk) : stockPk + jobPk, price: old ? old.price : priceOf(j, x.item, x.variant) }; });
     const targets = Object.assign({}, ...[...new Set(rows.map(r => r.item))].map(i => ({ [i]: (K.targets || {})[i] != null ? K.targets[i] : defTarget(F.item(i) || {}) })));
     return { jid, j, rows, targets, days, fpp, date: K.date || today() }; };

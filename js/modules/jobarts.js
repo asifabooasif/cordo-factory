@@ -8,7 +8,8 @@
                                                                          (by their BOM quantity × pairs; allowances by Rs)
      · everything else (whole-job overheads, daily fixed rate, wages)  → by pairs
    Each article then has its own work in progress and cost per pair:
-     · Release to finished goods = that article's WIP × pairs released ÷ its pairs not yet released
+     · Release to finished goods = the cost of the released pairs as FINISHED pairs: materials and overheads by pairs,
+       labour by the work done (v3.29.5) — the pairs still in the job keep only what was spent on them
        (Cr 1310 per article, Dr 1320) — a colour with costly extras goes to stock at its own cost.
      · Completion true-up = each article's remaining WIP to its stock still on hand / cost of sales;
        WIP of articles never released is shared over the released ones by pairs.
@@ -78,6 +79,19 @@
   F.jobArtSplit = (amt, wk, arts) => splitS(amt, weightsOf(wk, arts)) || splitS(amt, arts.map(a => a.pairs)) || arts.map((a, i) => i === 0 ? amt : 0);
   const pending = t => ({ jes: t.ops.filter(o => o.col === 'acc_journal' && !o.del && !F.get('acc_journal', o.rec.id)).map(o => o.rec), rels: t.ops.filter(o => o.col === 'prd_releases' && !o.del && !F.get('prd_releases', o.rec.id)).map(o => o.rec), logs: t.ops.filter(o => o.col === 'prd_logs' && !o.del && !F.get('prd_logs', o.rec.id)).map(o => o.rec) });
 
+  /* ---------- the cost of p FINISHED pairs of one colour (v3.29.5) ----------
+     materials, overheads and adjustments: their share by pairs (every pair got its materials)
+     labour: by the work done — a finished pair carries a full pair of labour, a half-made pair
+     only the part done; so finished pairs leave at the cost of a finished pair and the pairs
+     still in the job keep only what was really spent on them. Never more than the colour's WIP;
+     the last pairs of a colour take all that is left. */
+  F.jobRelValue = (jid, a, p, pendLogs) => { const left = Math.max(0, a.pairs - a.relPairs); if (p >= left) return a.wip;
+    const lab = F.labourPerPair ? F.labourPerPair(a.item, (F.job(jid) || {}).date) : 0, done = F.sum(F.live('prd_logs').concat(pendLogs || []).filter(l => l.job === jid && F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(jid, l.item) : '') || '') === a.key), l => l.std != null ? l.std : (l.amount || 0));
+    const nonLab = (a.Material + a.Overhead + a.Adjustment) * p / Math.max(1, a.pairs);
+    const labShare = lab > 0 && done > 0 ? a.Labour * Math.min(1, (p * lab) / Math.max(done, p * lab)) : a.Labour * p / Math.max(1, a.pairs);   /* labour per standard value of work done */
+    const v = Math.round(nonLab + labShare);
+    return Math.max(0, Math.min(a.wip, v)); };
+  F.jobRelPair = (jid, key) => { const W = F.jobArtWip(jid), a = W.arts.find(x => x.key === key); if (!a) return 0; if (a.pool) return a.wipPair || 0; const left = Math.max(0, a.pairs - a.relPairs); return left ? Math.round(F.jobRelValue(jid, a, 1) ) : 0; };
   /* ---------- release: each article at its own cost ---------- */
   F.txRelease = (t, j, date, lines, auto) => {
     if (F.txAbsorbUpTo) F.txAbsorbUpTo(t, date);   /* the day's fixed costs go in before pairs leave for stock */
@@ -87,7 +101,7 @@
     const byK = F.by(lines, l => F.key(l.item, l.variant));
     Object.entries(byK).forEach(([k, ls]) => {
       const a = A[k]; if (!a) throw new Error(F.skuLabel(...k.split('|')) + ' is not an article of ' + j.no);
-      const p = F.sum(ls, l => l.pairs), P = a.pool, remain = P ? Math.max(P.unrel, p) : Math.max(a.pairs - a.relPairs, p), value = Math.round((P ? P.wip : a.wip) * p / remain);
+      const p = F.sum(ls, l => l.pairs), P = a.pool, remain = P ? Math.max(P.unrel, p) : Math.max(a.pairs - a.relPairs, p), value = P ? Math.round(P.wip * p / remain) : F.jobRelValue(j.id, a, p, pending(t).logs);
       if (value <= 0) throw new Error(F.skuLabel(...k.split('|')) + ' has no cost in work in progress yet. Issue its materials or allocate costs first.');
       F.split(value, ls.map(l => l.pairs)).forEach((v, i) => { ls[i].value = v; });
       ls.forEach(l => { t.in({ date, item: l.item, variant: l.variant, qty: l.packs, value: l.value, type: auto ? 'FG release (auto)' : 'FG release', src, job: j.id }); jl.push({ a: '1320', dr: l.value, it: l.item }); });
