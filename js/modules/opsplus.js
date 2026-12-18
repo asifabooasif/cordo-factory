@@ -56,7 +56,7 @@
 
   /* ---------------- 2. daily production checked against the job ---------------- */
   const logSave0 = F.act.logSave;
-  F.act.logSave = () => { const esc = F.esc; try { const rows = (F.G.pl && F.G.pl.rows || []).filter(r => r.pairs > 0 && r.job && r.sku && r.op), date = F.val('pl_d'), extra = rows.map(r => { const [item, variant] = r.sku.split('|'); return { job: r.job, item, variant: variant || '', op: r.op, pairs: r.pairs, date }; }), keys = [...new Set(extra.map(x => x.job + '|' + x.item + '|' + x.variant))], over = [];
+  F.act.logSave = () => { if (F.S._noPlanChk) return logSave0(); const esc = F.esc; try { const rows = (F.G.pl && F.G.pl.rows || []).filter(r => r.pairs > 0 && r.job && r.sku && r.op), date = F.val('pl_d'), extra = rows.map(r => { const [item, variant] = r.sku.split('|'); return { job: r.job, item, variant: variant || '', op: r.op, pairs: r.pairs, date }; }), keys = [...new Set(extra.map(x => x.job + '|' + x.item + '|' + x.variant))], over = [];
       /* never more of a part than the job's pairs: a pair whose TOP is made can only get its BOTTOM (or STICHING), not a whole pair again */
       keys.forEach(k => { const [jid, item, variant] = k.split('|'), j = F.job(jid); if (!j) return; const plan = F.jobPlanned(j, item, variant); if (!plan) return; const m0 = F.opPairsTo(jid, item, variant), m1 = F.opPairsTo(jid, item, variant, null, extra), P = F.procParts(item, date);
         const bad = P.req.filter(o => F.doneOf(P, m1, o) > plan); if (!bad.length) return;
