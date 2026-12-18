@@ -60,7 +60,7 @@
         <p class="muted sm">Stock, jobs, deliveries and invoices use <b>packs</b> per article + colour. Pairs per pack = number of sizes in the run. The BOM is per <b>pair</b>.</p>
       </div>
       <div id="it_mat" ${fg ? 'hidden' : ''}>
-        <div class="row4">${F.fld('Unit', F.sel('it_unit', F.setting('units'), it.unit))}${F.fld('Purchase price / unit (Rs)', F.inp('it_buy', it.buyPrice ? F.dc(it.buyPrice) : '', { type: 'number', step: '0.01' }))}${F.fld('Re-order level', F.inp('it_min', it.min || '', { type: 'number' }))}${F.fld('Barcode', F.inp('it_bc', it.barcode || ''))}</div>
+        <div class="row4">${F.fld('Unit', F.sel('it_unit', F.setting('units'), it.unit))}${F.fld('Last purchase price / unit (Rs)', F.inp('it_buy', it.buyPrice ? F.dc(it.buyPrice) : '', { type: 'number', step: '0.01' }) + `<small class="muted">${it.lastBuy ? 'from the last GRN / bill, ' + F.fd(it.lastBuy) + ' · ' : ''}each new purchase updates it; a cancelled one puts the earlier price back${it.id && F.stock && (F.stock(it.id, '').qty > 0) ? ' · stock average now ' + F.m(F.avgCost(it.id, '')) : ''}</small>`)}${F.fld('Re-order level', F.inp('it_min', it.min || '', { type: 'number' }))}${F.fld('Barcode', F.inp('it_bc', it.barcode || ''))}</div>
         <div class="row2"><div id="it_misc" ${it.cat === 'Miscellaneous' ? '' : 'hidden'}>${F.fld('Miscellaneous sub-category', `<input id="it_msub" list="it_msubs" value="${F.esc(it.sub || '')}" placeholder="Thread, Glue, Labels…"><datalist id="it_msubs">${miscSubs().map(s => `<option value="${F.esc(s)}">`).join('')}</datalist>`)}</div>
         ${F.fld('Usual supplier', F.combo('it_sup', sups, it.supplier || '', { ph: 'optional' }))}</div>
         ${F.fld('Specification / notes', F.inp('it_spec', it.spec || ''))}
