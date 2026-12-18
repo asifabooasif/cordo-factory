@@ -55,8 +55,10 @@
     (F.COLLIST || []).filter(c => !/^sys_/.test(c) && !['acc_journal', 'inv_moves', 'prd_absorb', 'prd_jobs'].includes(c)).forEach(c => F.rows(c).forEach(r => { if (gone.has(r.id) || dead(r) || hit.size > 8) return; if (Object.entries(r).some(([k, v]) => k !== 'id' && has(v))) { hit.add(c); P.block.push(`${label(c)} ${r.no || r.id} still uses this job. Cancel it first.`); } }));
     /* 4 · stock: taking the moves away must not leave any item below zero on any day */
     const chg = {}; P.moves.forEach(x => { const k = F.key(x.item, x.variant); chg[k] = 1; if (!dead(x) && x.type !== 'cancel') { const r = P.mat[k] || (P.mat[k] = { item: x.item, variant: x.variant, qty: 0, value: 0 }); r.qty -= x.qty || 0; r.value -= x.value || 0; } });
-    Object.keys(chg).forEach(k => { const day = {}; F.rows('inv_moves').forEach(x => { if (F.key(x.item, x.variant) !== k || P.moves.has(x.id)) return; day[x.date] = (day[x.date] || 0) + (x.qty || 0); }); let b = 0, bad = '';
-      Object.keys(day).sort().forEach(d => { b += day[d]; if (b < -1e-6 && !bad) bad = d; }); if (bad) { const it = F.item(k.split('|')[0]) || {}; P.block.push(`${it.code || ''} ${it.name || ''} would be below zero on ${F.fd(bad)} — some of the pairs/material from this job were already sold or used. Cancel those first.`); } });
+    /* blocks only when taking the job's lines away makes a day's stock LOWER than it is now and below zero
+       (an item that was already short on a day — e.g. issued before it was bought — is not this job's doing) */
+    Object.keys(chg).forEach(k => { const now = {}, aft = {}; F.rows('inv_moves').forEach(x => { if (F.key(x.item, x.variant) !== k) return; now[x.date] = (now[x.date] || 0) + (x.qty || 0); if (!P.moves.has(x.id)) aft[x.date] = (aft[x.date] || 0) + (x.qty || 0); });
+      let b0 = 0, b1 = 0, bad = ''; [...new Set([...Object.keys(now), ...Object.keys(aft)])].sort().forEach(d => { b0 += now[d] || 0; b1 += aft[d] || 0; if (!bad && b1 < -1e-6 && b1 < b0 - 1e-6) bad = d; }); if (bad) { const it = F.item(k.split('|')[0]) || {}; P.block.push(`${it.code || ''} ${it.name || ''} would be below zero on ${F.fd(bad)} — some of the pairs/material from this job were already sold or used. Cancel those first.`); } });
     /* the documents' net must be zero in the ledger once removed together (they include their own reversals) */
     P.mat = Object.values(P.mat).filter(r => Math.abs(r.qty) > 1e-9 || r.value);
     P.ops = [{ col: 'prd_jobs', id: jid, del: true }].concat(P.docs.map(x => ({ col: x.c, id: x.d.id, del: true })), P.absorb.map(a => ({ col: 'prd_absorb', id: a.id, del: true })), [...P.jes.keys()].map(id => ({ col: 'acc_journal', id, del: true })), [...P.moves.keys()].map(id => ({ col: 'inv_moves', id, del: true })), P.rewrite.map(rec => ({ col: 'acc_journal', rec })));
@@ -88,19 +90,36 @@
     if (!(F.isOwner && F.isOwner())) return F.toast('Only the owner can delete a job completely', 'err');
     const P = F.jobPurgePlan(jid), j = P.job; if (!j) return; if (P.block.length) return F.toast(P.block[0], 'err');
     if ((F.val('jp_no') || '').trim().toUpperCase() !== String(j.no).toUpperCase()) return F.toast('Type the job number ' + j.no + ' to confirm', 'err');
+    try { if (F.rpCreate) await F.rpCreate('Before deleting job ' + j.no); await F.jobPurgeRun(jid); F.close(); location.hash = '#/jobs'; F.render(); } catch (e) { F.toast(e.message, 'err'); } };
+  /* the delete itself (no questions) — used for one job and for several */
+  F.jobPurgeRun = async jid => { const P = F.jobPurgePlan(jid), j = P.job; if (!j) throw new Error('Job not found'); if (P.block.length) throw new Error(j.no + ': ' + P.block[0]);
     const before = { wip: F.bal('1310'), fg: F.bal('1320'), acc: F.bal('2210') };
-    try {
-      if (F.rpCreate) await F.rpCreate('Before deleting job ' + j.no);
+    {
       const nos = [j.no].concat(P.docs.map(x => x.d.no).filter(Boolean), [...P.jes.values()].map(x => x.no).filter(Boolean));
       const ops = P.ops.concat([{ col: 'sys_audit', rec: { id: F.uid(), at: new Date().toISOString(), user: F.user || '', action: 'purge', col: 'prd_jobs', ref: j.no, summary: ('Job deleted completely: ' + nos.join(', ')).slice(0, 400) } }]);
       F.S._secSkip = true; try { await F.db.commit(ops); } finally { F.S._secSkip = false; }
       /* charge the removed fixed-cost days again to the other open jobs */
       if (P.redo.length && F.txAbsorbDay) { const ok = await F.run('jpabs', t => { P.redo.forEach(d => { if (!F.get('prd_absorb', d)) F.txAbsorbDay(t, d); }); t.audit('post', 'prd_absorb', 'after deleting ' + j.no, P.redo.length + ' days'); }); if (!ok) F.toast('The job was deleted. Press "Charge now" in Fixed costs to charge ' + P.redo.length + ' day(s) to the other jobs.', 'warn'); }
-      F.close(); F.toast(`${j.no} deleted completely — ${P.jes.size} ledger entries and ${P.moves.size} stock lines removed`, 'ok');
+      F.toast(`${j.no} deleted completely — ${P.jes.size} ledger entries and ${P.moves.size} stock lines removed`, 'ok');
       F.S._jpLast = { before, after: { wip: F.bal('1310'), fg: F.bal('1320'), acc: F.bal('2210') } };
-      location.hash = '#/jobs'; F.render();
-    } catch (e) { F.toast(e.message, 'err'); }
-  };
+    }
+    return true; };
+
+  /* several jobs made by mistake: tick them, see which can go, confirm once (owner) */
+  F.act.jobPurgeMany = () => { if (!(F.isOwner && F.isOwner())) return F.toast('Only the owner can delete jobs', 'err');
+    const js = F.rows('prd_jobs').filter(j => j.status !== 'completed').sort((a, b) => String(b.no).localeCompare(String(a.no)));
+    const rows = js.map(j => { const P = F.jobPurgePlan(j.id); return { j, P }; });
+    const h = `<div class="note w"><b>🗑 Delete jobs made by mistake</b> — each ticked job and everything it left behind is removed for good (materials back to the store, wages and costs reversed). One restore point is made first.</div>`
+      + F.table([['', x => x.P.block.length ? '⛔' : `<input type="checkbox" class="jpm" value="${x.j.id}">`], ['Job', x => `<b>${F.esc(x.j.no)}</b><br><small class="muted">${F.esc(x.j.title || '')} · ${F.fd(x.j.date)}</small>`], ['Pairs', x => x.j.pairs || 0, 'r'], ['Cost in job', x => F.m(F.wipBal(x.j.id)), 'r'],
+        ['Production · releases', x => x.P.docs.filter(d => d.c === 'prd_logs').length + ' · ' + x.P.docs.filter(d => d.c === 'prd_releases').length, 'r'], ['Can delete?', x => x.P.block.length ? `<small class="bad">${F.esc(x.P.block[0])}</small>` : '<span class="ok">yes</span>']], rows, { filter: false })
+      + `<p class="sm">To confirm, type <b>DELETE</b>:</p>${F.inp('jpm_ok', '', { ph: 'DELETE' })}`;
+    F.modal('Delete jobs made by mistake', h, `<button class="btn" data-act="close">Go back</button><button class="btn d" data-act="jobPurgeManyGo">🗑 Delete the ticked jobs</button>`, 'lg'); };
+  F.act.jobPurgeManyGo = async () => { const ids = F.$$('.jpm').filter(x => x.checked).map(x => x.value); if (!ids.length) return F.toast('Tick the jobs to delete', 'err');
+    if ((F.val('jpm_ok') || '').trim().toUpperCase() !== 'DELETE') return F.toast('Type DELETE to confirm', 'err');
+    try { if (F.rpCreate) await F.rpCreate('Before deleting ' + ids.length + ' jobs'); const done = [];
+      for (const id of ids) { const no = (F.job(id) || {}).no; await F.jobPurgeRun(id); done.push(no); }
+      F.close(); F.toast(done.length + ' job(s) deleted: ' + done.join(', '), 'ok'); location.hash = '#/jobs'; F.render(); } catch (e) { F.toast(e.message + ' — the jobs before it were deleted; nothing after it', 'err'); F.render(); } };
+  const JL = F.routes && F.routes.jobs; if (JL) { const r0 = JL.render; JL.render = function () { let h = r0.apply(this, arguments); try { if (typeof h === 'string' && F.isOwner && F.isOwner() && !h.includes('jobPurgeMany')) h = `<div class="pa" style="justify-content:flex-end;margin:0 0 6px"><button class="btn sm d" data-act="jobPurgeMany">🗑 Delete jobs made by mistake</button></div>` + h; } catch (e) { } return h; }; }
 
   /* the button in the job file page and the classic view (owner only, not for completed jobs) */
   const btn = id => `<button class="btn d" data-act="jobPurge" data-id="${id}" title="Owner: remove a job made by mistake and everything it left behind">🗑 Delete completely</button>`;
