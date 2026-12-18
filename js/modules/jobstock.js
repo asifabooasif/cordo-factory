@@ -16,7 +16,7 @@
     let pend = 0, pdays = 0; const od = F.setting('openingDate') || '';
     if (j.status === 'open' && F.setting('absorbDaily') && F.absorbDayPlan) for (let d = j.date < od ? od : j.date; d <= upto; d = F.addDays(d, 1)) { if (F.absorbDone(d) || F.locked(d) || (F.dayWeight && !F.dayWeight(d))) continue; const p = F.absorbDayPlan(d), s = p.shares.find(y => y.job === jid); if (s && s.amount) { pend += s.amount; pdays += p.w || 1; } }
     return { charged, days: F.sum(ch, x => x.w || 1), pend, pdays, on: !!F.setting('absorbDaily') }; };
-  F.act.jobAbsorbNow = () => F.run('jabs', t => { const n = F.txAbsorbUpTo ? F.txAbsorbUpTo(t, today()) : 0; if (!n) throw new Error('Nothing to charge — every working day is already charged'); t.note(`<p>${n} working day(s) of fixed costs charged to the open jobs by size (pairs).</p>`); }, 'Fixed costs charged').then(() => F.render());
+  F.act.jobAbsorbNow = () => F.run('jabs', t => { const n = F.txAbsorbUpTo ? F.txAbsorbUpTo(t, today()) : 0; if (!n) throw new Error('Nothing to charge — every working day is already charged'); t.note(`<p>${n} working day(s) of fixed costs charged to the open jobs (shared by ${F.esc((F.ABSORB_BY || {})[F.setting("absorbBy") || "work"] || "pairs")}).</p>`); }, 'Fixed costs charged').then(() => F.render());
 
   /* the job's stock picture */
   F.jobStock = jid => { const j = F.job(jid), fl = F.jobFlow(jid), G = F.jobArticleGroups ? F.jobArticleGroups(jid) : [], mf = F.jobMatFlow ? F.jobMatFlow(jid) : [];
