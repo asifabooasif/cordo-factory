@@ -143,7 +143,17 @@
     const j = F.job(id), W = F.jobArtWip(id), logs = F.live('prd_logs').filter(l => l.job === id), S = F.jobColourStatus ? F.jobColourStatus(id) : {};
     /* labour still to do = process rate × pairs − piece work already entered (daily salaries are not piece work) */
     const pieceOf = key => F.sum(logs.filter(l => F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.std != null ? l.std : (l.amount || 0));   /* the standard value of the work done (pay may have been changed) */
-    const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = Math.max(0, bomP * a.pairs - a.Material);
+    /* materials still to issue = BOM QUANTITY not issued yet × today's cost (v3.28.1) — an article whose materials are all issued shows 0,
+       whatever the price of a material is today. Shared materials are split by each colour's BOM need; misc by its rate. */
+    const RM = (() => { const need = {}, tot = {}, iss = {}, issV = {}, mis = {}; let misT = 0;
+      (j.lines || []).forEach(l => { const k = F.key(l.item, l.variant || ''); (F.bomNeed([{ item: l.item, variant: l.variant || '', packs: l.packs || 0 }]) || []).forEach(n => { const mk = F.key(n.item, n.variant) + (n.allow ? '|amt' : ''), v = n.allow ? (n.amt || 0) : (n.qty || 0); (need[k] = need[k] || {})[mk] = ((need[k] || {})[mk] || 0) + v; tot[mk] = (tot[mk] || 0) + v; });
+        const it = F.item(l.item) || {}, mr = F.miscRateOf ? F.miscRateOf(it) * (l.packs || 0) * (it.pack || 1) : 0; if (mr) { mis[k] = (mis[k] || 0) + mr; misT += mr; } });
+      const ids = new Set(F.rows('prd_issues').filter(x => x.job === id && !['cancelled', 'void'].includes(x.status)).map(x => x.id));
+      F.rows('inv_moves').filter(x => ids.has((x.src || {}).id)).forEach(x => { const b = F.key(x.item, x.variant || ''); iss[b] = (iss[b] || 0) - (x.qty || 0); issV[b] = (issV[b] || 0) - (x.value || 0); });
+      const misLeft = Math.max(0, misT - (F.miscCharged ? F.miscCharged(id) : 0));
+      return key => { const nk = need[key] || {}; let r = 0; Object.keys(nk).forEach(mk => { if (!tot[mk]) return; const amt = /\|amt$/.test(mk), b = mk.replace(/\|amt$/, ''), left = Math.max(0, tot[mk] - (amt ? (issV[b] || 0) : (iss[b] || 0))), share = left * nk[mk] / tot[mk];
+          if (share <= 1e-9) return; const [mi, mv] = b.split('|'); r += amt ? share : share * F.avgCost(mi, mv || ''); }); if (misT && mis[key]) r += misLeft * mis[key] / misT; return Math.round(r); }; })();
+    const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = RM(a.key);
       return { key: a.key, va: F.variant(a.variant) || {}, pairs: a.pairs, packs: a.packs, relPairs: a.relPairs, rel: a.rel, wip: a.wip, mat: a.Material, labour: a.Labour, oh: a.Overhead + a.Adjustment, charged, perPair: Math.round(charged / Math.max(1, a.pairs)), remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, a.pairs)), wipPair: a.wipPair, st: S[a.key] }; };
     return Object.values(F.by(W.arts, a => a.item)).map(g => { const a0 = g[0], it = a0.it || {}, bomP = (it.bom || []).length ? F.bomCostPair(it) : 0, lab = F.labourPerPair ? F.labourPerPair(a0.item, j.date) : 0;
       const colours = g.map(a => one(a, it, bomP, lab)), s = f => F.sum(colours, f), pairs = s(c => c.pairs), mat = s(c => c.mat), labour = s(c => c.labour), oh = s(c => c.oh), charged = mat + labour + oh;

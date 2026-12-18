@@ -27,7 +27,12 @@
     return m;
   };
   F.stock = (i, v, to) => F.stockMap(to)[F.key(i, v)] || { qty: 0, value: 0 };
-  F.avgCost = (i, v) => { const s = F.stock(i, v); if (s.qty > 0 && s.value > 0) return Math.round(s.value / s.qty); const it = F.item(i) || {}; return it.cat === F.FG ? Math.round((it.cost || 0) * (it.pack || 1)) : (it.buyPrice || 0); };
+  /* average cost; with no stock left → the last average while it was in stock (a cancelled purchase never counts), then the item's price (v3.28.1) */
+  let LA = null, LAn = -1; const lastAvg = k => { const M = F.rows('inv_moves'); if (!LA || LAn !== M.length) { LA = {}; LAn = M.length; const run = {};
+      M.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).forEach(x => { const kk = x.item + '|' + (x.variant || ''), r = run[kk] || (run[kk] = { q: 0, v: 0 }); r.q += x.qty || 0; r.v += x.value || 0; if (r.q > 1e-9 && r.v > 0) LA[kk] = r.v / r.q; }); }
+    return LA[k] || 0; };
+  F.lastAvgCost = (i, v) => Math.round(lastAvg(i + '|' + (v || '')));
+  F.avgCost = (i, v) => { const s = F.stock(i, v); if (s.qty > 0 && s.value > 0) return Math.round(s.value / s.qty); const it = F.item(i) || {}; if (it.cat === F.FG) return Math.round((it.cost || 0) * (it.pack || 1)); const la = lastAvg(i + '|' + (v || '')); return la ? Math.round(la) : (it.buyPrice || 0); };
   F.itemStockValue = acc => F.sum(F.rows('inv_moves').filter(m => F.stockAcc(m.item) === acc), m => m.value);
 
   /* selectable stock keeping units (item or item+colour pack) */
