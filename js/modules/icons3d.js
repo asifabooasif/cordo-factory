@@ -32,7 +32,7 @@
 
 /* KPI cards get a 3D icon badge chosen from their label */
 (F => { const k0 = F.kpi; if (!k0) return;
-  const PICK = [[/sales|revenue|invoice|sold/i, '💰'], [/profit|margin|gross/i, '📈'], [/cash|bank|money|paid|pay /i, '🏦'], [/owe|receivable|collect|overdue/i, '🧾'], [/supplier|payable|bill|purchase/i, '🚚'], [/stock|inventory|item|material/i, '📦'],
-    [/wip|progress|job|order/i, '🏭'], [/pair|finished|made|release/i, '👟'], [/wage|salar|staff|employee|worker|piece/i, '👷'], [/fixed|rent|daily|recurring|overhead/i, '🏢'], [/health|check|problem|attention|fix/i, '🩺'], [/cost|standard|labour/i, '🧮'], [/day|date|time|week|month/i, '📅'], [/cheque/i, '📝'], [/half|part/i, '🧩'], [/operation/i, '⚙️'], [/customer|party/i, '👥']];
+  const PICK = [[/pair|finished|made|release/i, '👟'], [/sales|revenue|invoice|sold/i, '💰'], [/profit|margin|gross/i, '📈'], [/cash|bank|money|paid|pay /i, '🏦'], [/owe|receivable|collect|overdue/i, '🧾'], [/supplier|payable|bill|purchase/i, '🚚'], [/stock|inventory|item|material/i, '📦'],
+    [/wip|progress|job|order/i, '🏭'], [/wage|salar|staff|employee|worker|piece/i, '👷'], [/fixed|rent|daily|recurring|overhead/i, '🏢'], [/health|check|problem|attention|fix/i, '🩺'], [/cost|standard|labour/i, '🧮'], [/day|date|time|week|month/i, '📅'], [/cheque/i, '📝'], [/half|part/i, '🧩'], [/operation/i, '⚙️'], [/customer|party/i, '👥']];
   F.kpi = function (l, v, s, cls) { const h = k0.apply(this, arguments); const txt = String(l || '').replace(/<[^>]*>/g, ''), m = PICK.find(([re]) => re.test(txt)); return m ? h.replace('<small>', `<span class="kico" aria-hidden="true">${m[1]}</span><small>`) : h; };
 })(window.F);
