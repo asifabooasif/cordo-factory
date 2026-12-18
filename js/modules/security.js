@@ -114,8 +114,8 @@
       if (o.col === 'pur_payments') { const h = F.live('pur_payments').filter(p => p.party === d.party).map(p => p.amount); if (h.length >= 3) { const avg = F.sum(h) / h.length; if (d.amount > avg * 3 && d.amount > 5000000) warnI.add(`${no}: payment of ${m(d.amount)} to ${F.pname(d.party)} — usually about ${m(Math.round(avg))}.`); } } });
     /* 3 · double entries */
     if (S.dupCheck) newDocs.filter(o => DUPC[o.col] && !o.rec.opening).forEach(o => { const d = o.rec, v = DUPC[o.col](d), who = d.party || d.payee; if (!v || !who) return;
-      const twin = F.live(o.col).find(x => x.id !== d.id && (x.party || x.payee) === who && DUPC[o.col](x) === v && x.date === d.date && x.createdAt && Date.now() - new Date(x.createdAt) < 864e5);
-      if (twin) warnI.add(`Looks like a double entry: ${twin.no} for ${F.pname(who) || who} of ${m(v)} on ${fd(d.date)} was entered ${String(twin.createdAt).slice(11, 16)} by ${F.who ? F.who(twin.createdBy || twin.updatedBy) : ''}.`); });
+      const twin = F.live(o.col).find(x => x.id !== d.id && (x.party || x.payee) === who && DUPC[o.col](x) === v && x.date === d.date);
+      if (twin) { tags.push('double entry'); reasonI.add(`⚠ DOUBLE ENTRY? Looks like a double entry: ${twin.no} for ${F.pname(who) || who} of ${m(v)} on ${fd(d.date)} was entered ${String(twin.createdAt).slice(11, 16)} by ${F.who ? F.who(twin.createdBy || twin.updatedBy) : ''}. If it really happened twice, save with the reason; if not, go back.`); } });
     /* 4 · cash in hand below zero */
     if (S.noNegCash && F.cashCheck) F.cashCheck(ops).forEach(x => {
       reasonI.add(`⚠ CASH IN HAND WILL GO MINUS — ${x.a} ${x.name} ${x.from && x.from !== x.at ? `goes minus from ${fd(x.from)}, lowest ${m(x.bal)} on ${fd(x.at)}` : `becomes ${m(x.bal)} on ${fd(x.at)}`} (short by ${m(-x.bal)}). Real cash can't be below zero: usually money that came in (a receipt, bank withdrawal, owner's money) is not entered yet, or the date is wrong. Save only if you are sure — the reason is kept and shown in the Brain.`); tags.push('negative cash'); });
