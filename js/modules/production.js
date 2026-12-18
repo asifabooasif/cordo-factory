@@ -173,7 +173,7 @@
     ls.forEach(l => { if (l.done + l.now > l.plan && !F.ask(F.skuLabel(...skuOf(l.sku)) + ': releasing more than planned. Continue?')) throw new Error('Cancelled'); });
     const lines = ls.map(l => { const [item, variant] = skuOf(l.sku); return { item, variant, packs: l.now, pairs: l.now * ((F.item(item) || {}).pack || 1) }; });
     const r = F.txRelease(t, j, date, lines);
-    t.note(`<h3>Finished goods release</h3><p>${r.pairs} pairs of ${j.no} go to stock at <b>${F.rs(r.perPair)}</b> per pair (work in progress ${F.rs(r.wipBefore)} ÷ ${r.remain} pairs not yet released) = <b>${F.rs(r.value)}</b>. Provisional until the job is completed.</p>`);
+    t.note(`<h3>Finished goods release</h3><p>${r.pairs} pairs of ${j.no} go to stock at <b>${F.rs(r.perPair)}</b> per pair — the cost of a finished pair: its share of materials and overheads plus the labour of the work done (pairs still in the job keep only what was spent on them) = <b>${F.rs(r.value)}</b>. Provisional until the job is completed.</p>`);
     F.S._relLbl = F.chk('rl_lbl') ? lines.map(l => [F.key(l.item, l.variant), l.packs]) : null;
   }, 'Released to finished goods').then(ok => { if (ok) { if (F.S._relLbl) F.printLabels(F.S._relLbl); F.act.jobView(id); } });
   F.act.relCancel = rid => { if (!F.ask('Cancel this release? The packs leave FG stock and the cost returns to WIP.')) return; F.run('relc', t => { const r = F.get('prd_releases', rid); t.voidMoves(rid); t.voidJe(r.je); t.put('prd_releases', Object.assign(F.clone(r), { status: 'cancelled' })); }, 'Cancelled').then(ok => { if (ok) F.act.jobView(F.get('prd_releases', rid).job); }); };
