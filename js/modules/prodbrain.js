@@ -1,0 +1,126 @@
+/* ============================================================================
+   PRODUCTION BRAIN (v3.28) — finished pairs, parts and wrong entries
+   Articles are made either in one go ("Final making" = the whole pair) or in
+   parts (Top, Bottom … made by different workers). A pair is finished when
+   every part is done.
+   1. AT SAVE — "Final making" entered while parts of that colour are already
+      waiting: the line is split (default) into the missing parts for the
+      waiting pairs + whole pairs for the rest. The worker is paid only the
+      missing part's rate for the waiting pairs. Or keep it as new whole pairs.
+   2. THE BRAIN — finds and suggests a fix (you confirm, restore point first):
+      · whole pairs entered after parts were waiting (double counting) → split
+      · the same line entered twice → cancel the copy
+      · more released than finished · finished pairs not released
+      · parts waiting for days · work on a day off / absent day
+      · piece pay to a salaried worker · work on a completed / closed job
+   ============================================================================ */
+(F => {
+  const op = id => F.get('mst_operations', id) || {}, esc = s => F.esc(s), today = F.today;
+  const parts = id => (F.opParts ? F.opParts(id) : []), isMain = id => !op(id).parent && parts(id).length > 0;
+  const vOf = l => l.variant || (F.soleVariant ? F.soleVariant(l.job, l.item) : '') || '';
+  const rateOf = (opId, item, d) => { try { return (F.opRateInfo(opId, item, d) || {}).rate || 0; } catch (e) { return 0; } };
+  const pname = id => op(id).partName || op(id).name || '?';
+
+  /* the parts count of one main operation for a job / colour (whole pairs count for every part) */
+  F.partState = (jid, item, variant, mainId, extra, to) => { const m = F.opPairsTo(jid, item, variant, to, extra), ps = parts(mainId), d = ps.map(p => (m[p.id] || 0) + (m[mainId] || 0));
+    const fin = d.length ? Math.min(...d) : (m[mainId] || 0), mx = d.length ? Math.max(...d) : fin; return { ps, d, fin, mx, wait: mx - fin, whole: m[mainId] || 0 }; };
+  /* split "whole pairs" of a line into the missing parts of the waiting pairs + whole pairs for the rest */
+  F.splitWhole = (st, pairs) => { const k = Math.min(pairs, st.wait), out = []; if (k <= 0) return null;
+    st.ps.forEach((p, i) => { const need = Math.max(0, st.fin + k - st.d[i]); if (need) out.push({ op: p.id, pairs: need }); });
+    return { k, partLines: out, rest: pairs - k }; };
+
+  /* ---------------- 1. at save ---------------- */
+  const save0 = F.act.logSave;
+  F.act.logSave = function () {
+    if (F.S._pbBypass || F.S._dryRun || !F.G.pl) return save0.apply(this, arguments);
+    try { const date = F.val('pl_d'), rows = F.G.pl.rows, sugg = [], extra = [];
+      rows.forEach((r, i) => { if (!(r.pairs > 0 && r.job && r.sku && r.op)) return; const [item, variant] = r.sku.split('|');
+        if (isMain(r.op)) { const st = F.partState(r.job, item, variant || '', r.op, extra.slice(), null), sp = F.splitWhole(st, r.pairs);
+          if (sp && sp.partLines.length) sugg.push({ i, r, item, variant: variant || '', st, sp }); }
+        extra.push({ job: r.job, item, variant: variant || '', op: r.op, pairs: r.pairs, date }); });
+      const sig = JSON.stringify(rows.map(r => [r.emp, r.job, r.sku, r.op, r.pairs, r.pay]));
+      if (sugg.length && !(F.S._plw && F.S._plw.sig === sig)) {
+        const box = F.$('pl_wait'); if (box) box.remove();
+        const h = sugg.map((s, n) => { const j = F.job(s.r.job) || {}, std = rateOf(s.r.op, s.item, date) * s.r.pairs, newPay = F.sum(s.sp.partLines, x => rateOf(x.op, s.item, date) * x.pairs) + rateOf(s.r.op, s.item, date) * s.sp.rest;
+          const have = s.st.ps.map((p, k) => `${esc(pname(p.id))} ${s.st.d[k]}`).join(' · ');
+          return `<div style="margin:6px 0"><b>${esc(F.ename(s.r.emp))}</b> · ${esc(j.no)} · <b>${esc(F.skuLabel(s.item, s.variant))}</b> — line "${esc(op(s.r.op).name)} ${s.r.pairs}"<br><small class="muted">Made so far: ${have} → <b>${s.st.wait}</b> pairs are waiting for ${s.sp.partLines.map(x => esc(pname(x.op))).join(' + ')}</small>
+            <label style="display:block;margin-top:4px"><input type="radio" name="plw_${n}" value="use" checked> <b>Use the ${s.sp.k} waiting pairs</b> (recommended): ${s.sp.partLines.map(x => esc(pname(x.op)) + ' only ' + x.pairs).join(' + ')}${s.sp.rest ? ' + ' + esc(op(s.r.op).name) + ' ' + s.sp.rest : ''} — pay ${F.m(Math.round(newPay))}</label>
+            <label style="display:block"><input type="radio" name="plw_${n}" value="new"> ${s.r.pairs} new whole pairs — pay ${F.m(Math.round(std))} (the ${s.st.wait} waiting pairs stay waiting)</label></div>`; }).join('<hr style="border:0;border-top:1px dashed #e0c27a;margin:6px 0">');
+        const mb = F.$('mw') && F.$('mw').querySelector('.mb'); if (mb) { mb.insertAdjacentHTML('afterbegin', `<div id="pl_wait" class="note w" style="margin-bottom:10px"><b>🧩 Parts already waiting — check these lines</b>${h}<small>Choose, then press Post again. "Use the waiting pairs" pays only the missing part (no pair is counted twice).</small></div>`); mb.scrollTop = 0; }
+        F.S._plw = { sig, sugg: sugg.map(s => ({ i: s.i, sp: s.sp })) }; return F.toast('Parts already waiting — choose at the top, then Post again', 'warn');
+      }
+      if (sugg.length && F.S._plw && F.S._plw.sig === sig) { const out = []; rows.forEach((r, i) => { const n = F.S._plw.sugg.findIndex(s => s.i === i);
+          if (n < 0) return out.push(r); const pick = (document.querySelector(`input[name=plw_${n}]:checked`) || {}).value || 'use'; if (pick !== 'use') return out.push(r);
+          const sp = F.S._plw.sugg[n].sp, [item] = r.sku.split('|'), lines = sp.partLines.concat(sp.rest ? [{ op: r.op, pairs: sp.rest }] : []);
+          const stdT = F.sum(lines, x => rateOf(x.op, item, date) * x.pairs), hasPay = !(r.pay === '' || r.pay == null);
+          lines.forEach(x => out.push(Object.assign({}, r, { op: x.op, pairs: x.pairs, pay: hasPay ? Math.round(r.pay * (stdT ? rateOf(x.op, item, date) * x.pairs / stdT : x.pairs / r.pairs)) : '' }))); });
+        F.G.pl.rows = out; F.S._plw = null; const w = F.$('pl_wait'); if (w) w.remove(); }
+    } catch (e) { console.warn('parts check', e); }
+    return save0.apply(this, arguments);
+  };
+  const lnew = F.act.logNew; if (lnew) F.act.logNew = function () { F.S._plw = null; return lnew.apply(this, arguments); };
+
+  /* post corrected lines in place of one wrong line: the new lines first, then the old one is cancelled */
+  const repost = async (l, lines, why) => {
+    if (l.run) throw new Error(l.no + ' is already paid in a wage run — fix it in the next run');
+    F.act.logNew(); await new Promise(r => setTimeout(r, 60)); const d = F.$('pl_d'); if (d) d.value = l.date; if (F.$('pl_fg')) F.$('pl_fg').value = 'none'; if (F.$('pl_auto')) F.$('pl_auto').checked = false;
+    F.G.pl.rows = lines.map(x => ({ emp: l.emp, job: l.job, sku: F.key(l.item, vOf(l)), op: x.op, pairs: x.pairs, pay: x.pay == null ? '' : x.pay }));
+    const n0 = F.live('prd_logs').length; F.S._pbBypass = true; F.S._noPlanChk = true; try { await F.act.logSave(); } finally { F.S._pbBypass = false; F.S._noPlanChk = false; }
+    await new Promise(r => setTimeout(r, 120)); if (F.live('prd_logs').length < n0 + lines.length) throw new Error('The corrected lines were not saved — nothing was cancelled');
+    F.close(); const ok = await F.run('pbfix', t => { const x = F.get('prd_logs', l.id); if (x.je) t.voidJe(x.je); t.put('prd_logs', Object.assign(F.clone(x), { status: 'cancelled', cxWhy: why })); t.audit('fix', 'prd_logs', x.no, why); });
+    if (!ok) throw new Error('New lines saved, but ' + l.no + ' could not be cancelled — cancel it in Daily Production');
+  };
+  const cancelLogs = (ls, why) => F.run('pbcx', t => ls.forEach(l => { if (l.run) throw new Error(l.no + ' is already paid in a wage run'); const x = F.get('prd_logs', l.id); if (x.je) t.voidJe(x.je); t.put('prd_logs', Object.assign(F.clone(x), { status: 'cancelled', cxWhy: why })); t.audit('fix', 'prd_logs', x.no, why); }));
+
+  /* ---------------- 2. the brain ---------------- */
+  F.prodBrain = () => { const out = [], logs = F.live('prd_logs'), jobs = F.rows('prd_jobs'), T0 = today(), area = 'stock';
+    const LIVEJ = jobs.filter(j => j.status === 'open'), key = l => l.job + '|' + l.item + '|' + vOf(l);
+    /* a · whole pairs entered while parts were waiting (likely counted twice) */
+    const dbl = [];
+    LIVEJ.forEach(j => { const ks = [...new Set(logs.filter(l => l.job === j.id).map(key))]; ks.forEach(k => { const [, item, v] = k.split('|');
+      F.processOf(item).filter(x => isMain(x.op)).forEach(x => { const st = F.partState(j.id, item, v, x.op); if (!st.wait) return;
+        /* the latest whole-pair line after the first waiting part line could have used them */
+        const pl = logs.filter(l => key(l) === k && parts(x.op).some(p => p.id === l.op)).sort((a, b) => a.date.localeCompare(b.date))[0]; if (!pl) return;
+        const wl = logs.filter(l => key(l) === k && l.op === x.op && l.date >= pl.date && !l.run).sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no)))[0]; if (!wl) return;
+        const m = F.opPairsTo(j.id, item, v); const mm = Object.assign({}, m); mm[x.op] = (mm[x.op] || 0) - wl.pairs;
+        const ps = parts(x.op), d0 = ps.map(p => (mm[p.id] || 0) + (mm[x.op] || 0)), st0 = { ps, d: d0, fin: Math.min(...d0), mx: Math.max(...d0) }; st0.wait = st0.mx - st0.fin;
+        const sp = F.splitWhole(st0, wl.pairs); if (!sp || !sp.partLines.length) return;
+        dbl.push({ j, item, v, x, st, wl, sp }); }); }); });
+    if (dbl.length) out.push({ key: 'pb-dbl', sev: 'warn', area, t: 'Whole pairs entered while parts were already waiting (' + dbl.length + ')', what: 'Tops (or bottoms) were entered first, then the same colour was entered as whole pairs (Final making). If the worker only finished the waiting pairs, the part was counted twice and he was paid the full rate.',
+      list: dbl.map(z => `${z.j.no} · ${F.skuLabel(z.item, z.v)}: ${z.st.wait} pairs waiting for ${z.sp.partLines.map(p => pname(p.op)).join(' + ')} · ${z.wl.no} ${F.fd(z.wl.date)} ${F.ename(z.wl.emp)} "${op(z.x.op).name} ${z.wl.pairs}" → could be ${z.sp.partLines.map(p => pname(p.op) + ' only ' + p.pairs).join(' + ')}${z.sp.rest ? ' + ' + op(z.x.op).name + ' ' + z.sp.rest : ''}`),
+      fix: { label: 'Split those lines (pay only the missing part)', changes: () => dbl.map(z => `${z.wl.no}: cancel "${op(z.x.op).name} ${z.wl.pairs}" (${F.m(z.wl.amount || 0)}) and post ${z.sp.partLines.map(p => pname(p.op) + ' ' + p.pairs).join(' + ')}${z.sp.rest ? ' + ' + op(z.x.op).name + ' ' + z.sp.rest : ''} for ${F.ename(z.wl.emp)} on ${F.fd(z.wl.date)} (${F.m(Math.round(F.sum(z.sp.partLines, p => rateOf(p.op, z.item, z.wl.date) * p.pairs) + rateOf(z.x.op, z.item, z.wl.date) * z.sp.rest))})`),
+        run: async () => { for (const z of dbl) await repost(z.wl, z.sp.partLines.concat(z.sp.rest ? [{ op: z.x.op, pairs: z.sp.rest }] : []), 'split: used ' + z.sp.k + ' waiting pairs'); } }, go: 'proddays' });
+    /* b · the same line twice */
+    const seen = {}, dup = []; logs.slice().sort((a, b) => String(a.createdAt || a.no).localeCompare(String(b.createdAt || b.no))).forEach(l => { const k = [l.date, l.emp, key(l), l.op, l.pairs].join('#'); if (seen[k]) dup.push({ keep: seen[k], copy: l }); else seen[k] = l; });
+    if (dup.length) out.push({ key: 'pb-dup', sev: 'warn', area, t: 'The same production line entered twice (' + dup.length + ')', what: 'Same day, worker, job, colour, operation and pairs. Usually saved twice by mistake — the pairs and the wage are counted twice. If both are real, leave them.',
+      list: dup.map(d => `${d.copy.no} = ${d.keep.no}: ${F.fd(d.copy.date)} ${F.ename(d.copy.emp)} · ${F.jno(d.copy.job)} · ${F.skuLabel(d.copy.item, vOf(d.copy))} · ${op(d.copy.op).name} ${d.copy.pairs} (${F.m(d.copy.amount || 0)})${d.copy.run ? ' — already paid' : ''}`),
+      fix: dup.some(d => !d.copy.run) ? { label: 'Cancel the copies', changes: () => dup.filter(d => !d.copy.run).map(d => `Cancel ${d.copy.no} (keep ${d.keep.no}) — wage ${F.m(d.copy.amount || 0)} reversed`), run: () => cancelLogs(dup.filter(d => !d.copy.run).map(d => d.copy), 'duplicate of ' + 'earlier line') } : null, go: 'prodlog' });
+    /* c · released more than finished · d · finished but not released */
+    const over = [], ready = [];
+    LIVEJ.forEach(j => (j.lines || []).forEach(ln => { const v = ln.variant || '', it = F.item(ln.item) || {}, fin = F.jobFinishedPairs(j, ln.item, v || (F.soleVariant ? F.soleVariant(j.id, ln.item) : '')), rel = F.sum(F.live('prd_releases').filter(r => r.job === j.id), r => F.sum((r.lines || []).filter(x => x.item === ln.item && (x.variant || '') === v), x => x.pairs || 0));
+      if (!F.routingOf(ln.item).length) return; if (rel > fin) over.push(`${j.no} · ${F.skuLabel(ln.item, v)}: released ${rel} pairs, finished only ${fin}`);
+      const last = logs.filter(l => l.job === j.id && l.item === ln.item).map(l => l.date).sort().pop(), pk = it.pack || 1, packs = Math.floor((fin - rel) / pk); if (packs > 0 && last && last <= F.addDays(T0, -2)) ready.push(`${j.no} · ${F.skuLabel(ln.item, v)}: ${packs} packs (${packs * pk} pairs) finished, not in stock — last work ${F.fd(last)}`); }));
+    if (over.length) out.push({ key: 'pb-relover', sev: 'err', area, t: 'More pairs released to stock than finished (' + over.length + ')', what: 'Stock shows pairs the production entries do not. Either some production is not entered yet, or a release is too big — enter the missing production or cancel and redo the release.', list: over, go: 'jobs' });
+    if (ready.length) out.push({ key: 'pb-ready', sev: 'info', area, t: 'Finished pairs waiting to go to stock (' + ready.length + ')', what: 'These pairs are finished but still in the job — they can\'t be sold until released.', list: ready, go: 'proddays' });
+    /* e · parts waiting for days */
+    const wait = []; LIVEJ.forEach(j => [...new Set(logs.filter(l => l.job === j.id).map(key))].forEach(k => { const [, item, v] = k.split('|'); (F.halfMade ? F.halfMade(j.id, item, v) : []).forEach(h => { const since = logs.filter(l => key(l) === k && parts(h.main).some(p => p.id === l.op)).map(l => l.date).sort().pop(); if (since && since <= F.addDays(T0, -3)) wait.push(`${j.no} · ${F.skuLabel(item, v)}: ${h.pairs} pairs have only ${h.done.join(' + ')} since ${F.fd(since)} — still to do ${h.missing.map(m => m.n + ' ' + m.short).join(', ')}`); }); }));
+    if (wait.length) out.push({ key: 'pb-wait', sev: 'info', area, t: 'Half-made pairs waiting 3+ days (' + wait.length + ')', what: 'The other part is not made yet. Give it to a worker — or, if it was made as whole pairs, use the split fix above.', list: wait, go: 'proddays' });
+    /* f · work on a day off or by an absent worker · g · piece pay to a salaried worker · h · work on a closed job */
+    const off = [], abs = [], sal = [], cl = [], from = F.addDays(T0, -60);
+    logs.filter(l => l.date >= from).forEach(l => { const e = F.emp(l.emp) || {}, j = F.job(l.job);
+      if (F.dayWeight && F.dayWeight(l.date) === 0) off.push(`${l.no} ${F.fd(l.date)} (${(F.dayInfo(l.date).n || 'day off')}) · ${F.ename(l.emp)} · ${op(l.op).name} ${l.pairs}`);
+      const a = F.get('pay_attendance', l.date), s = a && a.rows && a.rows[l.emp] && a.rows[l.emp].s; if (s === 'A' || s === 'L') abs.push(`${l.no} ${F.fd(l.date)} · ${F.ename(l.emp)} marked ${s === 'A' ? 'absent' : 'on leave'} but has ${op(l.op).name} ${l.pairs} pairs`);
+      if ((l.amount || 0) > 0 && ['monthly', 'weekly', 'dailysal'].includes(e.payType) && !e.piece) sal.push(`${l.no} ${F.fd(l.date)} · ${e.name} (${e.payType}) piece pay ${F.m(l.amount)} — paid twice with the salary?`);
+      if (j && (j.status !== 'open' || l.date < j.date)) cl.push(`${l.no} ${F.fd(l.date)} · ${j.no} is ${l.date < j.date ? 'dated after this line (' + F.fd(j.date) + ')' : j.status}`); });
+    if (off.length) out.push({ key: 'pb-off', sev: 'warn', area, t: 'Production entered on a day off (' + off.length + ')', what: 'Check the date. If the factory really worked that day, set the day to "Working" in Working Days.', list: off, go: 'calendar' });
+    if (abs.length) out.push({ key: 'pb-abs', sev: 'warn', area, t: 'Production by a worker marked absent (' + abs.length + ')', what: 'Either the attendance or the production line is wrong.', list: abs, go: 'attendance' });
+    if (sal.length) out.push({ key: 'pb-sal', sev: 'warn', area, t: 'Piece pay booked for a salaried worker (' + sal.length + ')', what: 'A salaried worker gets the salary; piece pay on top pays him twice. Set the line\'s pay to 0 (work counted, no wage), or tick "also piece work" on the employee if both are right.', list: sal, go: 'prodlog' });
+    if (cl.length) out.push({ key: 'pb-closed', sev: 'err', area, t: 'Production on a closed job or before the job started (' + cl.length + ')', what: 'Cost went to a job that should not get it. Re-open the job or move the line to the right job/date.', list: cl, go: 'jobs' });
+    /* i · fixed-cost days shared on old figures (charged before the day's production was entered, or production changed) */
+    const st = F.absorbStale ? F.absorbStale() : [];
+    if (st.length) out.push({ key: 'pb-absorb', sev: 'warn', area, t: 'Daily fixed costs shared on old figures (' + st.length + ' day' + (st.length > 1 ? 's' : '') + ')', what: 'These days were charged to the jobs before that day\'s production was entered (or it changed later), so the share between jobs is not by the work done. Share them again — the day\'s total stays the same, only the split between jobs changes.',
+      list: st.map(x => `${F.fd(x.a.date)} (${F.m(x.a.total)}): ` + [...new Set([...Object.keys(x.was), ...Object.keys(x.now)])].map(k => `${F.jno(k)} ${F.m(x.was[k] || 0)} → ${F.m(x.now[k] || 0)}`).join(' · ')),
+      fix: { label: 'Share these days again', changes: () => st.map(x => `${F.fd(x.a.date)}: reverse the day's charge and charge it again by ${(F.ABSORB_BY || {})[x.p.basis] || x.p.basis}`), run: () => F.run('absredo', t => { st.forEach(x => F.txAbsorbRedo(t, x.a.date)); t.audit('fix', 'prd_absorb', st.length + ' days', 'shared again'); }) }, go: 'recurring' });
+    return out; };
+  const scan0 = F.brainScan; if (scan0) F.brainScan = function () { const r = scan0.apply(this, arguments); try { const P = F.prodBrain(); r.issues.push(...P); if (!P.length) r.passed.push('Production entries: no double counting, copies or wrong days'); } catch (e) { console.warn('prodBrain', e); } return r; };
+})(window.F);
