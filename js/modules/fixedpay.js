@@ -48,7 +48,7 @@
     const depRow = depAll.length ? `<tr class="${depBooked ? 'fxdone' : ''}"><td><b>Depreciation</b> <small class="muted">${depAll.length} assets</small><br><small class="muted">factory part ${F.m(F.sum(dep, x => x.amt))} is in the daily rate</small></td><td><small>Fixed assets (no money paid)</small></td><td class="r">${F.m(depPlan)}</td><td class="r">${depBooked ? F.m(depBooked) : ''}</td><td>${chip(!!depBooked, false, depBooked ? '✓ posted' : 'not posted')} <span class="bd">no payment</span></td><td class="r fxact">${depBooked ? '' : `<button class="btn sm p edit" data-act="fxGoDep" data-id="${m}">Post depreciation</button>`}</td></tr>` : '';
     const todo = rows.filter(r => { const x = st(r, m); return !x.booked || (r.mode === 'accrue' && x.paid < x.booked); }).length + (sal.length && !salBooked ? 1 : 0) + (depAll.length && !depBooked ? 1 : 0);
     return `<div class="card"><div class="mch"><h3>Month checklist — ${m}</h3><span class="bd ${todo ? 'y' : 'g'}">${todo ? todo + ' to do' : '✓ all booked & paid'}</span></div>
-      <div class="fxsteps"><div><b>1 · Plan</b><span>Each cost with its usual monthly amount. The jobs are charged every working day from these amounts (daily fixed rate).</span></div><div><b>2 · Book</b><span>At month end book the real cost: rent by <i>Book</i>, bills by <i>Bill…</i>, salaries in Payroll, depreciation in Fixed assets. The daily accrual of that cost is cleared automatically.</span></div><div><b>3 · Pay</b><span>Pay when the money goes out. Rent: <i>Pay…</i> (clears what is owed). Paid-when-due items book and pay together. Bills on credit are paid in Supplier payments.</span></div></div>
+      <div class="fxsteps"><div><b>1 · Plan</b><span>Each cost with its usual monthly amount. The jobs are charged every working day from these amounts (daily fixed rate).</span></div><div><b>2 · Book</b><span>Costs in the daily rate (rent…) are already in the books every working day — nothing to book, just <i>Pay…</i>. Others: <i>Book</i>, bills by <i>Bill…</i>, salaries in Payroll, depreciation in Fixed assets. Nothing is ever counted twice.</span></div><div><b>3 · Pay</b><span>Pay when the money goes out. Rent: <i>Pay…</i> (clears what the days charged; after the month ends its cost is set to what you paid). Paid-when-due items book and pay together. Bills on credit are paid in Supplier payments.</span></div></div>
       <div class="tw"><table class="fxtab"><tr><th>Cost</th><th>How it is handled</th><th class="r">Plan</th><th class="r">Booked</th><th>Status</th><th class="r">Next step</th></tr>${R.join('')}${salRow}${depRow}
       <tr class="sub"><td colspan="2">Total</td><td class="r">${F.m(F.sum(rows, r => st(r, m).plan) + salPlan + depPlan)}</td><td class="r">${F.m(F.sum(rows, r => st(r, m).booked) + salBooked + depBooked)}</td><td colspan="2"></td></tr></table></div>
       ${rows.length ? '' : '<p class="muted">No fixed costs yet — press <b>+ Fixed cost</b> (rent, electricity, security…).</p>'}
@@ -88,4 +88,75 @@
     F.run('recP', t => { const date = F.monthEnd(m + '-01'); due.forEach(r => { const amt = st(r, m).plan; if (r.mode === 'pay') { if (!r.payAcc) throw new Error(r.name + ': choose the account it is paid from (Edit)'); const no = t.no('REC'), je = t.post({ date, narr: r.name + ' — ' + m + ' paid', src: { t: 'recurring', id: r.id, no }, lines: [{ a: r.acc, dr: amt, memo: r.name + ' ' + m }, { a: r.payAcc, cr: amt }] }); mark(t, r, m, { book: { amt, date, je: je.id, how: 'cash' }, pay: { amt, date, acc: r.payAcc, je: je.id } }); } else txBook(t, r, m, amt, date); }); t.audit('post', 'acc_recurring', m, due.length + ' items'); }, 'Booked').then(() => F.render()); };
   /* plug the checklist into the month view (replaces the old plain table) */
   F.MODES_FX = MODES;
+})(window.F);
+
+/* ============================================================================
+   PAY-ONLY FOR COSTS IN THE DAILY RATE (v3.29.9)
+   Rent, lease… that are in the daily fixed rate are already put in the books
+   every working day (Dr rent / Cr 2310). So there is no "Book" for them:
+     · Pay…  → Dr 2310 / Cr cash or bank — clears what the daily charge built up
+               (paid early = shown as prepaid until the days are charged)
+     · Month end, once paid: the difference between what was paid and what the
+       days charged is put right on the cost account (true-up), so the month
+       carries exactly what was paid — never twice, never missing.
+   Items NOT in the daily rate keep Book → Pay as before.
+   ============================================================================ */
+(F => {
+  const esc = F.esc;
+  F.fxInRate = (r, m) => !!r && F.setting('accrueDaily') !== false && F.fixedForMonth(m).tm.some(x => x.id === r.id);
+  /* pay-only: in the daily rate, handled "booked & paid later", and not booked the old way for this month */
+  F.fxPayOnly = (r, m) => !!r && (r.mode || 'accrue') === 'accrue' && F.fxInRate(r, m) && !((r.book || {})[m]);
+  const rowsOn = acc => F.rows('acc_recurring').filter(r => r.active !== false && r.acc === acc);
+  const paidOn = (acc, m) => F.sum(rowsOn(acc), r => F.sum((r.paid || {})[m] || [], p => p.amt || 0));
+  const fxst = () => F.get('sys_settings', 'fxsettle') || { id: 'fxsettle', months: {}, heads: {} };
+  /* month end true-up for one cost account: make the month's cost = what was paid */
+  F.fxTrueUpNeed = (m, acc) => { const p = paidOn(acc, m), a = F.fixedAccrued(m)[acc] || 0; return { paid: p, charged: a, diff: p - a }; };
+  F.txFxTrueUp = (t, m, acc) => { if (F.headCleared(m, acc)) return null; const x = F.fxTrueUpNeed(m, acc); if (!x.paid) return null; const d = F.locked(F.monthEnd(m + '-01')) ? F.today() : F.monthEnd(m + '-01'); let je = null;
+    if (x.diff) je = t.post({ date: d, narr: `${(F.acct(acc) || {}).name || acc} ${m}: paid ${F.m(x.paid)}, the days charged ${F.m(x.charged)} — difference put right`, src: { t: 'alloc', id: 'FXS-' + m + '-' + acc, no: 'FXS ' + m }, lines: x.diff > 0 ? [{ a: acc, dr: x.diff, memo: 'Clear accrual ' + m + ' true-up' }, { a: '2310', cr: x.diff, memo: 'Clear accrual ' + m + ' true-up' }] : [{ a: '2310', dr: -x.diff, memo: 'Clear accrual ' + m + ' true-up' }, { a: acc, cr: -x.diff, memo: 'Clear accrual ' + m + ' true-up' }] });
+    const st = F.clone(fxst()); st.heads = st.heads || {}; st.heads[m + '|' + acc] = je ? je.id : 'trueup'; t.put('sys_settings', st); return je || true; };
+  /* the month list of pay-only heads that are due a true-up (month over, something paid, difference) */
+  F.fxTrueUpDue = () => { const today = F.today(), out = []; const ms = new Set(); F.rows('acc_recurring').forEach(r => Object.keys(r.paid || {}).forEach(m => ms.add(m)));
+    [...ms].filter(m => F.monthEnd(m + '-01') < today).forEach(m => { const accs = new Set(F.rows('acc_recurring').filter(r => r.active !== false && F.fxPayOnly(r, m) && ((r.paid || {})[m] || []).length).map(r => r.acc)); accs.forEach(acc => { if (F.headCleared(m, acc) || rowsOn(acc).some(r => (r.book || {})[m])) return; const x = F.fxTrueUpNeed(m, acc); if (Math.abs(x.diff) >= 100) out.push(Object.assign({ m, acc }, x)); }); }); return out; };
+
+  /* "Clear remaining daily accruals" must never wipe a pay-only cost: those get the true-up instead */
+  const settle0 = F.txSettleFixed; F.txSettleFixed = (t, m) => { const po = new Set(F.rows('acc_recurring').filter(r => r.active !== false && F.fxPayOnly(r, m)).map(r => r.acc)); let n = 0;
+    po.forEach(acc => { if (F.txFxTrueUp(t, m, acc)) n++; });
+    const a = F.fixedAccrued(m); Object.keys(a).forEach(k => { if (!po.has(k) && a[k] > 0 && F.txSettleHead(t, m, k)) n++; });
+    const st = F.clone(F.get('sys_settings', 'fxsettle') || fxst()); st.months = st.months || {}; if (!po.size || [...po].every(acc => F.fxTrueUpNeed(m, acc).paid)) st.months[m] = 'all'; t.put('sys_settings', st); return n || null; };
+
+  /* Book is not offered for pay-only items; "Book all" and "Post due items" skip them */
+  const book0 = F.act.fxBook; F.act.fxBook = id => { const r = F.get('acc_recurring', id), m = F.st('recurring').m; if (F.fxPayOnly(r, m)) return F.toast(r.name + ' is in the daily rate — it is already in the books day by day. Use Pay… when the money goes out.', 'err'); return book0(id); };
+  const bookGo0 = F.act.fxBookGo; F.act.fxBookGo = id => { const r = F.get('acc_recurring', id), m = F.st('recurring').m; if (F.fxPayOnly(r, m)) return F.toast('Not booked — ' + r.name + ' is charged day by day. Use Pay…', 'err'); return bookGo0(id); };
+  const all0 = F.act.fxBookAll; F.act.fxBookAll = () => { const m = F.st('recurring').m, keep = F.rows('acc_recurring'); const skip = keep.filter(r => F.fxPayOnly(r, m)).map(r => r.id); if (!skip.length) return all0();
+    const due = keep.filter(r => r.active !== false && (r.mode || 'accrue') === 'accrue' && !skip.includes(r.id) && !F.fxStatus(r, m).booked); if (!due.length) return F.toast('Nothing to book — items in the daily rate are already in the books day by day');
+    F.run('fxba', t => { due.forEach(r => { const amt = F.fxStatus(r, m).plan, no = t.no('REC'), date = F.monthEnd(m + '-01'), je = t.post({ date, narr: r.name + ' — ' + m + ' (booked)', src: { t: 'recurring', id: r.id, no }, lines: [{ a: r.acc, dr: amt, memo: r.name + ' ' + m }, { a: '2300', cr: amt, memo: r.name + ' ' + m }] }); const x = F.clone(r); x.book = Object.assign({}, x.book || {}, { [m]: { amt, date, je: je.id, how: 'accrue' } }); x.months = [...new Set((x.months || []).concat(m))]; t.put('acc_recurring', x); }); }, due.length + ' booked').then(() => F.render()); };
+  const rp0 = F.act.recPost; F.act.recPost = () => { const m = F.st('recurring').m, po = F.rows('acc_recurring').filter(r => F.fxPayOnly(r, m)); if (!po.length) return rp0();
+    /* hide them from the old routine for this call */ const ids = new Set(po.map(r => r.id)), rows0 = F.rows; F.rows = c => c === 'acc_recurring' ? rows0(c).filter(r => !ids.has(r.id)) : rows0(c); try { return rp0(); } finally { F.rows = rows0; } };
+
+  /* Pay for a pay-only item: Dr 2310 / Cr cash; after month end the true-up is done in the same save */
+  const pay0 = F.act.fxPay; F.act.fxPay = id => { const r = F.get('acc_recurring', id), m = F.st('recurring').m; if (!F.fxPayOnly(r, m)) return pay0(id);
+    const x = F.fxTrueUpNeed(m, r.acc), plan = F.fxStatus(r, m).plan, owe = Math.max(0, plan - F.sum((r.paid || {})[m] || [], p => p.amt));
+    F.modal('Pay ' + r.name + ' — ' + m, `<p>${esc(r.name)} is in the <b>daily fixed rate</b>: every working day its share is already in the books (Dr ${esc(r.acc)} / Cr 2310). Paying only takes the money out and clears that (Dr 2310 / Cr cash or bank) — it is never counted twice.</p>
+      <table class="mini"><tr><td>Plan for ${m}</td><td class="r">${F.m(plan)}</td></tr><tr><td>Charged by the days so far</td><td class="r">${F.m(x.charged)}</td></tr><tr><td>Paid so far</td><td class="r">${F.m(x.paid)}</td></tr></table>
+      <p class="sm muted">After ${m} ends, the month's cost is set to what you paid (any difference to the days charged is put right automatically).</p>
+      <div class="row3">${F.fld('Date', F.inp('fp_d', F.today(), { type: 'date' }))}${F.fld('Amount (Rs)', F.inp('fp_a', F.dc(owe), { type: 'number' }))}${F.fld('Paid from', `<select id="fp_acc">${F.accOpts(a => a.kind === 'cash' || a.kind === 'bank', r.payAcc)}</select>`)}</div>${F.fld('Reference / cheque no', F.inp('fp_r', ''))}`, `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="fxPayGo" data-id="${id}">Pay</button>`); };
+  const payGo0 = F.act.fxPayGo; F.act.fxPayGo = id => { const r = F.get('acc_recurring', id), m = F.st('recurring').m; if (!F.fxPayOnly(r, m)) return payGo0(id);
+    return F.run('fxp', t => { const amt = F.c(F.val('fp_a')), acc = F.val('fp_acc'), date = F.val('fp_d'), ref = F.val('fp_r'); if (!(amt > 0)) throw new Error('Enter the amount'); if (!acc) throw new Error('Choose the cash or bank account'); if (!date) throw new Error('Enter the date');
+      const no = t.no('REC'), je = t.post({ date, narr: r.name + ' — ' + m + ' payment' + (ref ? ' (' + ref + ')' : ''), src: { t: 'recurring', id: r.id, no, m, fx: 'pay' }, lines: [{ a: '2310', dr: amt, memo: r.name + ' ' + m + ' paid' }, { a: acc, cr: amt }] });
+      const x = F.clone(r); x.paid = Object.assign({}, x.paid || {}); x.paid[m] = (x.paid[m] || []).concat({ amt, date, acc, je: je.id, ref }); t.put('acc_recurring', x);
+      if (F.monthEnd(m + '-01') < F.today()) { const rows0 = F.rows; F.rows = c => c === 'acc_recurring' ? rows0(c).map(y => y.id === x.id ? x : y) : rows0(c); try { F.txFxTrueUp(t, m, r.acc); } finally { F.rows = rows0; } }
+      t.audit('pay', 'acc_recurring', r.id, r.name + ' ' + m + ' ' + F.m(amt)); }, 'Paid').then(ok => { if (ok) { F.close(); F.render(); } }); };
+
+  /* a voucher straight to a pay-only cost that was already paid with Pay… for that month would pay it twice — refuse inside the save */
+  const tx2 = F.tx; F.tx = () => { const t = tx2(), post = t.post; t.post = function (o) { if (o.src && o.src.t === 'voucher') (o.lines || []).forEach(l => { if (!((l.dr || 0) > 0)) return; const m = (o.date || '').slice(0, 7), r = F.rows('acc_recurring').find(x => x.active !== false && x.acc === l.a && F.fxPayOnly(x, m) && ((x.paid || {})[m] || []).length); if (r) throw new Error(r.name + ' for ' + m + ' is already paid (' + r.paid[m].map(p => F.fd(p.date) + ' ' + F.m(p.amt)).join(', ') + ') with Fixed & Recurring Costs → Pay. It is in the books day by day — a voucher would pay and count it twice. If more was paid, use Pay… again on that row.'); }); return post.call(t, o); }; return t; };
+  /* checklist: pay-only rows are rebuilt — "charged day by day", only a Pay button */
+  const ck0 = F.fxChecklist; F.fxChecklist = m => { let h = ck0(m); F.rows('acc_recurring').filter(r => r.active !== false && F.fxPayOnly(r, m)).forEach(r => {
+      const x = F.fxTrueUpNeed(m, r.acc), plan = F.fxStatus(r, m).plan, i = h.indexOf('data-id="' + r.id + '"'); if (i < 0) return; const s0 = h.lastIndexOf('<tr', i), e0 = h.indexOf('</tr>', i) + 5; if (s0 < 0 || e0 < 5) return;
+      const over = F.monthEnd(m + '-01') < F.today(), done = over && x.paid > 0 && F.headCleared(m, r.acc), paidOk = x.paid >= plan;
+      const row = `<tr class="${done || (paidOk && !over) ? 'fxdone' : ''}"><td><b>${esc(r.name)}</b><br><small class="muted">${esc(r.acc + ' ' + ((F.acct(r.acc) || {}).name || ''))} · in the daily rate</small></td><td><small>Charged day by day · pay when due</small></td>
+        <td class="r">${F.m(plan)}</td><td class="r">${F.m(x.charged)}<br><small class="muted">charged by the days</small></td>
+        <td><span class="bd g">✓ in the books daily</span> <span class="bd ${paidOk ? 'g' : x.paid ? 'y' : ''}">${paidOk ? '✓ paid' : x.paid ? 'paid ' + F.m(x.paid) : 'not paid'}</span>${done ? ' <span class="bd g">✓ month closed</span>' : ''}</td>
+        <td class="r fxact">${paidOk ? '' : `<button class="btn sm p edit" data-act="fxPay" data-id="${r.id}">Pay…</button>`}${((r.paid || {})[m] || []).length ? `<br><small class="muted">${r.paid[m].map(p => F.fd(p.date) + ' ' + F.m(p.amt)).join(', ')}</small>` : ''}</td></tr>`;
+      h = h.slice(0, s0) + row + h.slice(e0); }); return h; };
+  F.MODES_FX.accrue = 'Booked at month end, paid later (items in the daily rate: charged day by day, pay only)';
 })(window.F);
