@@ -49,7 +49,7 @@
     add('Every journal line is a clean debit or credit', !mis.length, mis.length ? mis.slice(0, 5).map(j => j.no).join(', ') : 'OK', 'journal');
     const unb = F.rows('acc_journal').filter(j => !j.void && F.sum(j.lines || [], l => l.dr || 0) !== F.sum(j.lines || [], l => l.cr || 0));
     add('Every journal entry balances', !unb.length, unb.length ? unb.slice(0, 5).map(j => j.no).join(', ') : F.rows('acc_journal').length + ' entries', 'journal');
-    const rec = F.rows('acc_recurring').filter(r => r.active !== false && r.mode !== 'budget' && !(r.months || []).includes(m));
+    const rec = F.rows('acc_recurring').filter(r => r.active !== false && r.mode !== 'budget' && !(r.months || []).includes(m) && !(F.fxPayOnly && F.fxPayOnly(r, m)));
     if (F.rows('acc_recurring').some(r => r.mode !== 'budget')) add('Fixed costs posted for ' + m, !rec.length, rec.length ? rec.map(r => r.name).join(', ') : 'OK', 'recurring', true);
     add('Opening balance equity cleared to capital', !F.bal('3200'), F.bal('3200') ? '3200 holds ' + F.m(-F.drBal({ a: '3200' })) + ' — move it to capital when openings are complete' : 'OK', 'opening', true);
     (F.extraChecks || []).forEach(f => { try { f(out, from, to); } catch (e) { console.warn(e); } });
