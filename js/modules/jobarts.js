@@ -80,15 +80,17 @@
   const pending = t => ({ jes: t.ops.filter(o => o.col === 'acc_journal' && !o.del && !F.get('acc_journal', o.rec.id)).map(o => o.rec), rels: t.ops.filter(o => o.col === 'prd_releases' && !o.del && !F.get('prd_releases', o.rec.id)).map(o => o.rec), logs: t.ops.filter(o => o.col === 'prd_logs' && !o.del && !F.get('prd_logs', o.rec.id)).map(o => o.rec) });
 
   /* ---------- the cost of p FINISHED pairs of one colour (v3.29.5) ----------
-     materials, overheads and adjustments: their share by pairs (every pair got its materials)
-     labour: by the work done — a finished pair carries a full pair of labour, a half-made pair
+     materials, overheads, adjustments and daily-salary labour: their share by pairs
+     piece-work labour: by the work done — a finished pair carries a full pair of labour, a half-made pair
      only the part done; so finished pairs leave at the cost of a finished pair and the pairs
      still in the job keep only what was really spent on them. Never more than the colour's WIP;
      the last pairs of a colour take all that is left. */
   F.jobRelValue = (jid, a, p, pendLogs) => { const left = Math.max(0, a.pairs - a.relPairs); if (p >= left) return a.wip;
-    const lab = F.labourPerPair ? F.labourPerPair(a.item, (F.job(jid) || {}).date) : 0, done = F.sum(F.live('prd_logs').concat(pendLogs || []).filter(l => l.job === jid && F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(jid, l.item) : '') || '') === a.key), l => l.std != null ? l.std : (l.amount || 0));
-    const nonLab = (a.Material + a.Overhead + a.Adjustment) * p / Math.max(1, a.pairs);
-    const labShare = lab > 0 && done > 0 ? a.Labour * Math.min(1, (p * lab) / Math.max(done, p * lab)) : a.Labour * p / Math.max(1, a.pairs);   /* labour per standard value of work done */
+    const lab = F.labourPerPair ? F.labourPerPair(a.item, (F.job(jid) || {}).date) : 0, LG = F.live('prd_logs').concat(pendLogs || []).filter(l => l.job === jid && F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(jid, l.item) : '') || '') === a.key);
+    const done = F.sum(LG, l => l.std != null ? l.std : (l.amount || 0)), piece = Math.min(a.Labour, F.sum(LG, l => l.amount || 0)), other = a.Labour - piece;
+    /* piece work follows the work done; other labour (daily salaries shared to the job) is shared by pairs, like materials */
+    const nonLab = (a.Material + a.Overhead + a.Adjustment + other) * p / Math.max(1, a.pairs);
+    const labShare = lab > 0 && done > 0 ? piece * Math.min(1, (p * lab) / Math.max(done, p * lab)) : piece * p / Math.max(1, a.pairs);
     const v = Math.round(nonLab + labShare);
     return Math.max(0, Math.min(a.wip, v)); };
   F.jobRelPair = (jid, key) => { const W = F.jobArtWip(jid), a = W.arts.find(x => x.key === key); if (!a) return 0; if (a.pool) return a.wipPair || 0; const left = Math.max(0, a.pairs - a.relPairs); return left ? Math.round(F.jobRelValue(jid, a, 1) ) : 0; };
