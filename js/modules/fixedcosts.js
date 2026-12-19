@@ -109,7 +109,7 @@
      cleared when the real costs are booked (F.txSettleFixed). */
   F.txAbsorbDay = (t, d) => { const p = dayPlan(d); if (!p.amt || !p.w) return null; const total = F.sum(p.shares, x => x.amount); let je = null;
     if (total) { const L = p.shares.map(x => ({ a: '1310', dr: x.amount, j: x.job, memo: 'Overhead' })).concat([{ a: '5291', cr: total, memo: 'Daily fixed rate' }]);
-      if (F.setting('accrueDaily') !== false) { const H = F.fixedHeads(d.slice(0, 7)), ks = Object.keys(H).filter(k => H[k] > 0), parts = F.split(total, ks.map(k => H[k])); let acc = 0; ks.forEach((k, i) => { if (parts[i] && !F.headCleared(d.slice(0, 7), k)) { L.push({ a: k, dr: parts[i], memo: 'Fixed cost accrued ' + d }); acc += parts[i]; } }); if (acc) L.push({ a: '2310', cr: acc, memo: 'Fixed costs accrued ' + d }); }
+      if (F.setting('accrueDaily') !== false) { const H = F.fixedHeads(d.slice(0, 7)), ks = Object.keys(H).filter(k => H[k] > 0), parts = F.split(total, ks.map(k => H[k])); let acc = 0; ks.forEach((k, i) => { if (parts[i] && !F.headCleared(d.slice(0, 7), k) && !F.realBooked(d.slice(0, 7), k)) { L.push({ a: k, dr: parts[i], memo: 'Fixed cost accrued ' + d }); acc += parts[i]; } }); if (acc) L.push({ a: '2310', cr: acc, memo: 'Fixed costs accrued ' + d }); }
       je = t.post({ date: d, narr: 'Daily fixed costs charged to jobs — ' + F.fd(d), src: { t: 'alloc', id: 'ABS-' + d, no: 'ABS ' + d }, lines: L }); }
     t.put('prd_absorb', { id: d, date: d, rate: p.amt, total, shares: p.shares, je: je ? je.id : '', basis: p.basis, work: p.work }); return total; };
   /* a day charged before its production was entered (or production changed later) — share it again on today's figures */
@@ -122,6 +122,12 @@
   F.fixedAccrued = m => { const a = {}; accLines().filter(l => l.date.slice(0, 7) === m || (/^Clear accrual (\d{4}-\d\d)/.test(l.memo) && l.memo.slice(14, 21) === m)).forEach(l => { const mm = /^Clear accrual (\d{4}-\d\d)/.test(l.memo) ? l.memo.slice(14, 21) : l.date.slice(0, 7); if (mm !== m) return; if (/^Fixed cost accrued/.test(l.memo) || /^Clear accrual/.test(l.memo)) a[l.a] = (a[l.a] || 0) + l.dr - l.cr; }); Object.keys(a).forEach(k => { if (!a[k]) delete a[k]; }); return a; };
   const fxst = () => F.get('sys_settings', 'fxsettle') || { id: 'fxsettle', months: {}, heads: {} };
   F.headCleared = (m, acc) => { const s = fxst(); return !!(s.months && s.months[m]) || !!((s.heads || {})[m + '|' + acc]); };
+  /* the month's REAL cost of a head is already in the books (rent "Book", depreciation run, monthly salaries) — then the daily
+     charge must not accrue it again, whatever order they were entered in (v3.29.8) */
+  F.realBooked = (m, acc) => F.rows('acc_journal').some(j => !j.void && j.date && j.date.slice(0, 7) === m && ['recurring', 'depr', 'payroll'].includes((j.src || {}).t) && !/Daily accrual/.test(j.narr || '') && (j.lines || []).some(l => l.a === acc && (l.dr || 0) > 0));
+  /* months where a head's real cost is booked AND daily accruals of it are still there — counted twice until cleared */
+  F.fixedTwice = () => { const ms = [...new Set(accLines().map(l => l.date.slice(0, 7)))]; const out = [];
+    ms.forEach(m => { const acc = F.fixedAccrued(m); Object.keys(acc).forEach(a => { if (acc[a] > 0 && !F.headCleared(m, a) && F.realBooked(m, a)) out.push({ m, a, amt: acc[a] }); }); }); return out; };
   /* clear what was accrued for one cost account in one month (its real cost is now booked) */
   F.txSettleHead = (t, m, acc, why) => { const rem = (F.fixedAccrued(m)[acc] || 0) + F.sum(t.ops.filter(o => o.col === 'acc_journal' && !o.del && !F.get('acc_journal', o.rec.id)).flatMap(o => o.rec.lines), l => l.a === acc && /^Clear accrual/.test(l.memo || '') && l.memo.slice(14, 21) === m ? -(l.cr || 0) : 0); const date = F.monthEnd(m + '-01') < (why || '') ? F.monthEnd(m + '-01') : F.monthEnd(m + '-01');
     const st = F.clone(fxst()); st.heads = st.heads || {}; st.months = st.months || {}; if (st.heads[m + '|' + acc] || st.months[m]) return null;
