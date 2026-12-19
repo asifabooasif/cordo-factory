@@ -34,7 +34,7 @@
       return { key: x.key, item: x.item, variant: x.variant, it: x.it, pk, stockPk, jobPk, avail: stockPk + jobPk, now: (F.jobRelPair ? F.jobRelPair(jid, x.key) : 0) || c.wipPair || c.perPair || g.perPair || 0, est: (g.est || 0) + fpp, st: c.st,
         qty: old ? Math.min(old.qty, stockPk + jobPk) : stockPk + jobPk, price: old ? old.price : priceOf(j, x.item, x.variant) }; });
     const targets = Object.assign({}, ...[...new Set(rows.map(r => r.item))].map(i => ({ [i]: (K.targets || {})[i] != null ? K.targets[i] : defTarget(F.item(i) || {}) })));
-    return { jid, j, rows, targets, days, fpp, date: K.date || today() }; };
+    return { jid, j, rows, targets, days, fpp, date: K.date || (j.date > today() ? j.date : today()) }; };
   const calc = S => { const L = S.rows.map(r => { const cost = r.est * r.pk, mg = r.price ? r.price - cost : null; return { r, cost, mg, pct: r.price ? (mg / r.price) * 100 : null, sale: r.qty * (r.price || 0), costT: r.qty * cost }; });
     /* margins are worked out ONLY on lines that have a price — a line without a price is listed apart, never counted as a loss */
     const on = L.filter(x => x.r.qty > 0), pr = on.filter(x => x.r.price > 0), sale = F.sum(pr, x => x.sale), costT = F.sum(pr, x => x.costT), byA = {};
