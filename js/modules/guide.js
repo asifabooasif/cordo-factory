@@ -194,7 +194,7 @@ Download a backup weekly (System → Data). Reset can erase transactions only or
 ## 13a-2. Monthly fixed costs: Plan → Book → Pay
 Cash & Bank → Fixed & Recurring Costs shows a **month checklist**: one row per cost with *Plan*, *Booked*, status and the button for the next step.
 - **Plan** (once): add each cost with its usual monthly amount and how it is handled. The plan amounts make the daily fixed rate that charges the jobs every working day; the same daily entry books the day's share as "accrued" so weekly reports are right.
-- **Booked at month end, paid later** (rent, lease): press **Book** at month end (cost → owed in 2300). Press **Pay…** when you pay the landlord (owed → cash/bank). Paying before booking is fine.
+- **Booked at month end, paid later** (rent, lease): when the cost is **in the daily rate**, it is already in the books every working day — there is no Book, only **Pay…** (clears what the days charged; after the month ends the month's cost is set to exactly what you paid). When it is **not** in the daily rate: press **Book** at month end (cost → owed in 2300), then **Pay…** when you pay.
 - **Paid when due** (security, cleaning): **Pay & book…** — one step.
 - **Comes as a bill** (electricity, water, phone): when the bill arrives press **Bill paid now…** (voucher) or **Bill on credit…** (supplier bill, then pay the supplier in Supplier payments). Type the real amount; the difference from the estimate shows on the row.
 - **Monthly salaries**: Payroll → Monthly salaries → Post, then Pay & issue. **Depreciation**: Fixed assets → Post depreciation (no money is paid).
