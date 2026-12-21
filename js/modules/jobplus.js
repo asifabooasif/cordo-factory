@@ -66,7 +66,7 @@
       const isMat = cat === 'Material' || wk.startsWith('m:'), shareIt = isMat ? (mode === 'share' || mode === 'freshmat') : (mode === 'share' || mode === 'time'), T0 = shareIt ? targetT : target;
       const tgt = T0.filter(a => a.pairs > 0).length ? T0 : before, was = F.jobArtSplit(amt, wk, before), now = F.jobArtSplit(amt, wk, tgt);
       before.forEach((a, i) => { after[i].c[cat] -= was[i]; });
-      tgt.forEach((a, i) => { const x = after.find(y => y.key === a.key); x.c[cat] += now[i]; if (now[i]) L.push(now[i] > 0 ? { a: '1310', dr: now[i], j: jid, ja: a.key, memo: cat } : { a: '1310', cr: -now[i], j: jid, ja: a.key, memo: cat }); });
+      tgt.forEach((a, i) => { const x = after.find(y => y.key === a.key); x.c[cat] += now[i]; if (now[i]) { const ln = now[i] > 0 ? { a: '1310', dr: now[i], j: jid, ja: a.key, memo: cat } : { a: '1310', cr: -now[i], j: jid, ja: a.key, memo: cat }; if (wk !== 'pairs') ln.it = wk.slice(2); L.push(ln); } });   /* keeps which material it is (v3.29.12) */
       const pl = { a: '1310', j: jid, memo: cat }; if (wk !== 'pairs') pl.it = wk.slice(2); if (amt > 0) pl.cr = amt; else pl.dr = -amt; L.push(pl); }));
     /* custom: move amounts from existing articles to the new ones */
     const moved = {};
