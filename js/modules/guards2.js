@@ -36,5 +36,21 @@
     return bad; };
 
   F.hooks = F.hooks || {}; F.hooks.guard = F.hooks.guard || [];
-  F.hooks.guard.push(async ops => { if (F.S._secSkip) return; const b = F.jobDateCheck(ops).concat(F.stockDateCheck(ops)); if (b.length) throw new Error(b[0] + (b.length > 1 ? ` (and ${b.length - 1} more)` : '')); });
+  /* 3. Materials before finished pairs (v3.29.16): finished pairs of an article can't be entered until the BOM materials for those
+        pairs are issued to the job for that article (on or before the production date). Half-made parts are not blocked. */
+  F.matCoverCheck = ops => { const bad = []; if (F.setting && F.setting('matBeforeProd') === false) return bad;
+    const fresh = (ops || []).filter(o => o.col === 'prd_logs' && o.rec && !o.del && !dead(o.rec) && !F.get('prd_logs', o.rec.id)).map(o => o.rec); if (!fresh.length || !F.jobMatState) return bad;
+    const by = {}; fresh.forEach(l => { if (!l.job || !l.item) return; const k = l.job + '|' + l.item; (by[k] = by[k] || []).push(l); });
+    Object.entries(by).forEach(([k, logs]) => { const [jid, item] = k.split('|'), j = F.job(jid), it = F.item(item) || {}; if (!j || !(it.bom || []).length) return;
+      const cols = [...new Set((j.lines || []).filter(l => l.item === item).map(l => l.variant || ''))], plan = F.sum((j.lines || []).filter(l => l.item === item), l => (l.packs || 0) * (it.pack || 1)); if (!plan) return;
+      const fin = ex => F.sum(cols, v => F.jobFinishedPairs(j, item, v, ex) || 0), f0 = fin(), f1 = fin(logs); if (!(f1 > f0)) return;
+      const date = logs.map(l => l.date).sort().pop(), S = F.jobMatState(jid, date), agg = {};
+      cols.forEach(v => S.detail(F.key(item, v)).forEach(d => { if (d.misc) return; const x = agg[d.item] || (agg[d.item] = { need: 0, iss: 0, allow: !!d.allow, needAmt: 0, issV: 0 }); x.need += d.need || 0; x.iss += d.iss || 0; x.needAmt += d.needAmt || 0; x.issV += d.issV || 0; }));
+      const short = Object.entries(agg).map(([m, x]) => { const mi = F.item(m) || {};
+          if (x.allow) { const req = x.needAmt / plan * f1; return x.issV + Math.max(100, req * 0.005) < req ? `${mi.name || mi.code} Rs ${F.m(Math.round(req))} needed, Rs ${F.m(Math.round(x.issV))} issued` : null; }
+          const req = x.need / plan * f1; return x.iss + Math.max(0.001, req * 0.005) < req ? `${mi.name || mi.code} ${F.qf(Math.round(req * 1000) / 1000)} needed, ${F.qf(Math.round(x.iss * 1000) / 1000)} issued` : null; }).filter(Boolean);
+      if (short.length) bad.push(`${it.code || it.name}: materials are not issued for ${f1} finished pairs in ${j.no} — ${short.slice(0, 4).join('; ')}${short.length > 4 ? '; and ' + (short.length - 4) + ' more' : ''}. Issue the materials to ${j.no} for this article first (dated on or before ${fd(date)}), then enter the finished pairs.`); });
+    return bad; };
+
+  F.hooks.guard.push(async ops => { if (F.S._secSkip) return; const b = F.jobDateCheck(ops).concat(F.stockDateCheck(ops)).concat(F.matCoverCheck(ops)); if (b.length) throw new Error(b[0] + (b.length > 1 ? ` (and ${b.length - 1} more)` : '')); });
 })(window.F);

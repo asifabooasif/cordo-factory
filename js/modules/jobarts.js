@@ -159,26 +159,20 @@
   const ck = F.checks; F.checks = (from, to) => { const out = ck(from, to), bad = F.rows('prd_jobs').filter(j => j.status === 'open' && F.jobArtWip(j.id).total !== F.wipBal(j.id)); out.push({ t: 'Article costs of each job = its WIP', ok: !bad.length, d: bad.length ? bad.map(j => j.no).join(', ') : 'OK', go: 'jobs' }); const fin = F.rows('prd_jobs').filter(j => j.status === 'open' && F.jobReleased(j.id) >= j.pairs); out.push({ t: 'Fully released jobs are completed', ok: !fin.length, warn: true, d: fin.length ? fin.map(j => j.no + ' (WIP ' + F.m(F.wipBal(j.id)) + ')').join(', ') + ' — complete them so the last costs reach the pairs' : 'OK', go: 'jobs' }); return out; };
 
   /* ---------- per article number (or per colour when set so): cost so far, expected final, breakdown ---------- */
-  F.jobArticleGroups = id => {
-    const j = F.job(id), W = F.jobArtWip(id), logs = F.live('prd_logs').filter(l => l.job === id), S = F.jobColourStatus ? F.jobColourStatus(id) : {};
-    /* labour still to do = process rate × pairs − piece work already entered (daily salaries are not piece work) */
-    const pieceOf = key => F.sum(logs.filter(l => F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.std != null ? l.std : (l.amount || 0));   /* the standard value of the work done (pay may have been changed) */
-    /* materials still to issue, PER ARTICLE (v3.29.12): what this article's BOM needs, less what was really issued FOR THIS ARTICLE.
-       Issues split over the articles that share them (by BOM use), issues tagged to an article, and materials moved to an article
-       when articles were added — all followed into each article. An article added with "own materials" that got none issued
-       needs its whole BOM (before, the job-wide totals hid that: B5512 showed 79/pair instead of 439). */
-    const RM = (() => { const arts = W.arts, idx = {}; arts.forEach((a, i) => { idx[a.key] = i; });
+  /* materials of each article: needed by its BOM, issued for it (up to a date), still to issue — v3.29.12/16 */
+  F.jobMatState = (id, to) => { const j = F.job(id), W = F.jobArtWip(id);
+    return (() => { const arts = W.arts, idx = {}; arts.forEach((a, i) => { idx[a.key] = i; });
       const need = arts.map(() => ({})), mis = {}; let misT = 0;
       (j.lines || []).forEach(l => { const k = F.key(l.item, l.variant || ''), i = idx[k]; if (i == null) return; (F.bomNeed([{ item: l.item, variant: l.variant || '', packs: l.packs || 0 }]) || []).forEach(n => { const x = need[i][n.item] || (need[i][n.item] = { qty: 0, amt: 0, allow: !!n.allow, vars: {} }); if (n.allow) x.amt += n.amt || 0; else { x.qty += n.qty || 0; x.vars[n.variant || ''] = (x.vars[n.variant || ''] || 0) + (n.qty || 0); } });
         const it = F.item(l.item) || {}, mr = F.miscRateOf ? F.miscRateOf(it) * (l.packs || 0) * (it.pack || 1) : 0; if (mr) { mis[k] = (mis[k] || 0) + mr; misT += mr; } });
       /* the job's issue price of each material (value ÷ quantity issued) */
-      const ids = new Set(F.rows('prd_issues').filter(x => x.job === id && !['cancelled', 'void'].includes(x.status)).map(x => x.id)), iq = {}, iv = {};
-      F.rows('inv_moves').filter(x => ids.has((x.src || {}).id)).forEach(x => { iq[x.item] = (iq[x.item] || 0) - (x.qty || 0); iv[x.item] = (iv[x.item] || 0) - (x.value || 0); });
+      const ids = new Set(F.rows('prd_issues').filter(x => x.job === id && !['cancelled', 'void'].includes(x.status) && (!to || x.date <= to)).map(x => x.id)), iq = {}, iv = {};
+      F.rows('inv_moves').filter(x => ids.has((x.src || {}).id) && (!to || x.date <= to)).forEach(x => { iq[x.item] = (iq[x.item] || 0) - (x.qty || 0); iv[x.item] = (iv[x.item] || 0) - (x.value || 0); });
       const unit = itm => iq[itm] > 1e-9 && iv[itm] > 0 ? iv[itm] / iq[itm] : 0;
       /* material value that belongs to each article, per material */
       const val = arts.map(() => ({})), untr = arts.map(() => 0), mv = arts.map(() => 0); let mvShared = 0;
       const rootT = je => { let x = je, n = 0; while (x && x.src && x.src.t === 'void' && n++ < 5) x = F.get('acc_journal', x.src.id) || null; return (x && x.src && x.src.t) || ''; };
-      F.ledger({ a: '1310', j: id }).forEach(l => { if (l.memo !== 'Material') return; const src = (l.je && l.je.src) || {}; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
+      F.ledger({ a: '1310', j: id, to }).forEach(l => { if (l.memo !== 'Material') return; const src = (l.je && l.je.src) || {}; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
         if (src.t === 'misc' || rootT(l.je) === 'misc') { if (i != null) mv[i] += amt; else mvShared += amt; return; }   /* small materials (glue, thread…) charged at the misc rate — per article too */
         if (l.it) { if (i != null) val[i][l.it] = (val[i][l.it] || 0) + amt; else F.jobArtSplit(amt, 'm:' + l.it, arts).forEach((p, q) => { if (p) val[q][l.it] = (val[q][l.it] || 0) + p; }); }
         else if (i != null) untr[i] += amt; });
@@ -203,6 +197,16 @@
         return out; };
       fn.misLeft = key => { const i = idx[key]; return i == null || !mis[key] ? 0 : Math.round(Math.max(0, mis[key] - mv[i])); };   /* small materials (misc rate) still to charge */
       return fn; })();
+  };
+  F.jobArticleGroups = id => {
+    const j = F.job(id), W = F.jobArtWip(id), logs = F.live('prd_logs').filter(l => l.job === id), S = F.jobColourStatus ? F.jobColourStatus(id) : {};
+    /* labour still to do = process rate × pairs − piece work already entered (daily salaries are not piece work) */
+    const pieceOf = key => F.sum(logs.filter(l => F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.std != null ? l.std : (l.amount || 0));   /* the standard value of the work done (pay may have been changed) */
+    /* materials still to issue, PER ARTICLE (v3.29.12): what this article's BOM needs, less what was really issued FOR THIS ARTICLE.
+       Issues split over the articles that share them (by BOM use), issues tagged to an article, and materials moved to an article
+       when articles were added — all followed into each article. An article added with "own materials" that got none issued
+       needs its whole BOM (before, the job-wide totals hid that: B5512 showed 79/pair instead of 439). */
+    const RM = F.jobMatState(id);
     const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = RM(a.key), remMis = RM.misLeft(a.key);
       return { key: a.key, remMis, va: F.variant(a.variant) || {}, pairs: a.pairs, packs: a.packs, relPairs: a.relPairs, rel: a.rel, wip: a.wip, mat: a.Material, labour: a.Labour, oh: a.Overhead + a.Adjustment, charged, perPair: Math.round(charged / Math.max(1, a.pairs)), remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, a.pairs)), wipPair: a.wipPair, st: S[a.key] }; };
     return Object.values(F.by(W.arts, a => a.item)).map(g => { const a0 = g[0], it = a0.it || {}, bomP = (it.bom || []).length ? F.bomCostPair(it) : 0, lab = F.labourPerPair ? F.labourPerPair(a0.item, j.date) : 0;
