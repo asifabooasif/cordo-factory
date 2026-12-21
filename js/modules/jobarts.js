@@ -193,6 +193,14 @@
           const u = unit(itm), got = u > 0 ? v / u : 0, left = Math.max(0, x.qty - got); if (left <= 1e-9) return;
           Object.entries(x.vars).forEach(([vr, q]) => { r += left * q / x.qty * F.avgCost(itm, vr); }); });
         if (mis[key]) r += Math.max(0, mis[key] - mv[i]); return Math.round(r); };
+      /* per material of the article's BOM: needed, issued for it, still to issue (v3.29.14) */
+      fn.detail = key => { const i = idx[key]; if (i == null) return []; const nk = need[i], out = [];
+        Object.keys(nk).forEach(itm => { const x = nk[itm], v = Math.max(0, val[i][itm] || 0), u = unit(itm);
+          if (x.allow) { out.push({ item: itm, allow: true, needAmt: x.amt, issV: v, leftV: Math.max(0, x.amt - v) }); return; }
+          const got = u > 0 ? v / u : 0, left = Math.max(0, x.qty - got); let leftV = 0; Object.entries(x.vars).forEach(([vr, q]) => { leftV += left * q / x.qty * F.avgCost(itm, vr); });
+          out.push({ item: itm, need: x.qty, iss: got, left, issV: v, leftV }); });
+        if (mis[key]) out.push({ misc: true, needAmt: mis[key], issV: Math.max(0, mv[i]), leftV: Math.max(0, mis[key] - mv[i]) });
+        return out; };
       fn.misLeft = key => { const i = idx[key]; return i == null || !mis[key] ? 0 : Math.round(Math.max(0, mis[key] - mv[i])); };   /* small materials (misc rate) still to charge */
       return fn; })();
     const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = RM(a.key), remMis = RM.misLeft(a.key);
@@ -200,9 +208,11 @@
     return Object.values(F.by(W.arts, a => a.item)).map(g => { const a0 = g[0], it = a0.it || {}, bomP = (it.bom || []).length ? F.bomCostPair(it) : 0, lab = F.labourPerPair ? F.labourPerPair(a0.item, j.date) : 0;
       const colours = g.map(a => one(a, it, bomP, lab)), s = f => F.sum(colours, f), pairs = s(c => c.pairs), mat = s(c => c.mat), labour = s(c => c.labour), oh = s(c => c.oh), charged = mat + labour + oh;
       const remLab = s(c => c.remLab), remMat = s(c => c.remMat), keys = new Set(g.map(a => a.key)), det = { Material: {}, Labour: {}, Overhead: {}, Adjustment: {} };
+      const mr = {}; g.forEach(a => RM.detail(a.key).forEach(d => { const k = d.misc ? '§misc' : d.item, x = mr[k] || (mr[k] = { item: d.item, misc: !!d.misc, allow: !!d.allow, need: 0, iss: 0, left: 0, needAmt: 0, issV: 0, leftV: 0 }); ['need', 'iss', 'left', 'needAmt', 'issV', 'leftV'].forEach(f => { x[f] += d[f] || 0; }); }));
+      const matRows = Object.values(mr);
       g.forEach(a => Object.keys(det).forEach(c => Object.entries((a.det || {})[c] || {}).forEach(([lab, v]) => { det[c][lab] = (det[c][lab] || 0) + v; })));
       return { id: id + '|' + a0.item, item: a0.item, it, g, colours, pairs, packs: s(c => c.packs), relPairs: s(c => c.relPairs), rel: s(c => c.rel), wip: s(c => c.wip), mat, labour, oh, charged, perPair: Math.round(charged / Math.max(1, pairs)),
-        bomP, lab, stdPair: bomP + lab, remLab, remMat, remMis: s(c => c.remMis), est: Math.round((charged + remLab + remMat) / Math.max(1, pairs)), sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0, logs: logs.filter(l => keys.has(F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || ''))), det };
+        bomP, lab, stdPair: bomP + lab, remLab, remMat, remMis: s(c => c.remMis), matRows, est: Math.round((charged + remLab + remMat) / Math.max(1, pairs)), sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0, logs: logs.filter(l => keys.has(F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || ''))), det };
     });
   };
   /* each colour with its production status: ● green complete · ● amber part made · ● grey not started · ● blue released */
@@ -224,6 +234,13 @@
       return `<tr class="grp"><td colspan="3" style="color:${col}"><b>${title}</b></td></tr>` + (e.length ? e.map(([lab, v]) => `<tr><td>${F.esc(lab)}${cat === 'Labour' && /^Piece work · /.test(lab) ? ` <small class="muted">${F.qf(F.sum(r.logs.filter(l => ((F.get('mst_operations', l.op) || {}).name) === lab.slice(13)), l => l.pairs))} pair-ops</small>` : ''}</td><td class="r">${F.m(v)}</td><td class="r">${pp(v)}</td></tr>`).join('') : '<tr><td class="muted">nothing yet</td><td></td><td></td></tr>') + `<tr class="sub"><td>${title} total</td><td class="r">${F.m(tot)}</td><td class="r"><b>${pp(tot)}</b></td></tr>`; };
     const body = `<p><b>${F.esc(r.it.code || '')}</b> ${F.esc(r.it.name || '')} · ${F.esc(j.no)} · <b>${r.pairs}</b> planned pairs · released ${r.relPairs}</p>
       <table class="tbl" style="margin-bottom:10px"><tr><th>Colour</th><th class="r">Pairs</th><th class="r">Finished</th><th class="r">Cost so far</th><th class="r">Per pair so far</th><th class="r">Expected final / pair</th></tr>${r.colours.map(c => `<tr><td>${dot(c.st)}${F.esc(c.va.color || 'no colour')} <small class="muted">${c.st ? c.st.label : ''}</small></td><td class="r">${c.pairs}</td><td class="r">${c.st ? c.st.fin : ''}</td><td class="r">${F.m(c.charged)}</td><td class="r">${F.m(c.perPair)}</td><td class="r">${F.m(c.est)}</td></tr>`).join('')}</table>
+      ${(() => { const R = r.matRows || []; if (!R.length) return ''; const q = v => F.qf(Math.round(v * 1000) / 1000);
+        const chip = x => { const n = x.misc || x.allow ? x.needAmt : x.need, d = x.misc || x.allow ? x.issV : x.iss; if (d <= 0) return '<span class="bd r">not issued</span>'; if ((x.misc || x.allow ? x.leftV : x.left) <= Math.max(0.0005 * n, x.misc || x.allow ? 50 : 0.0005)) return '<span class="bd g">✓ issued</span>'; return '<span class="bd y">part issued</span>'; };
+        const rows = R.sort((a, b) => (a.misc ? 1 : 0) - (b.misc ? 1 : 0) || (b.issV + b.leftV) - (a.issV + a.leftV)).map(x => { const it = x.misc ? null : F.item(x.item) || {};
+          return x.misc || x.allow ? `<tr><td>${x.misc ? 'Small materials (misc rate: glue, thread…)' : F.esc(it.name || it.code || '')} <small class="muted">Rs amount</small></td><td class="r">${F.m(x.needAmt)}</td><td class="r">—</td><td class="r">—</td><td class="r">${F.m(x.issV)}</td><td class="r">${F.m(x.leftV)}</td><td>${chip(x)}</td></tr>`
+            : `<tr><td>${F.esc(it.name || it.code || '')} <small class="muted">${F.esc(it.unit || '')}</small></td><td class="r">${q(x.need)}</td><td class="r">${q(x.iss)}</td><td class="r">${x.left > 0.0005 ? '<b>' + q(x.left) + '</b>' : '0'}</td><td class="r">${F.m(x.issV)}</td><td class="r">${F.m(x.leftV)}</td><td>${chip(x)}</td></tr>`; }).join('');
+        return `<table class="tbl" style="margin-bottom:10px"><tr><th>Materials by BOM — for ${r.pairs} pairs</th><th class="r">Needed</th><th class="r">Issued</th><th class="r">Still to issue</th><th class="r">Issued Rs</th><th class="r">Still to issue Rs</th><th>Status</th></tr>${rows}
+          <tr class="sub"><td><b>Total</b></td><td></td><td></td><td></td><td class="r"><b>${F.m(F.sum(R, x => x.issV))}</b></td><td class="r"><b>${F.m(F.sum(R, x => x.leftV))}</b></td><td></td></tr></table>`; })()}
       <table class="tbl"><tr><th>Article cost so far (${F.fd(F.today())})</th><th class="r">Amount</th><th class="r">Per pair</th></tr>${sec('Materials', 'Material', '#5b8def')}${sec('Labour', 'Labour', '#f59f00')}${sec('Overheads', 'Overhead', '#7048e8')}${sec('Adjustments', 'Adjustment', '#868e96')}
       <tr class="grp"><td><b>Total so far</b></td><td class="r"><b>${F.m(r.charged)}</b></td><td class="r"><b>${F.m(r.perPair)}</b></td></tr>
       <tr><td>+ Labour still to do (operations not done yet, at process rates)</td><td class="r">${F.m(r.remLab)}</td><td class="r">${pp(r.remLab)}</td></tr>
