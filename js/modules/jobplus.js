@@ -80,7 +80,8 @@
     /* merge lines per article × category, drop zeros */
     const mg = {}; L.forEach(l => { const k = [l.ja || '', l.memo, l.it || ''].join('§'), x = mg[k] || (mg[k] = Object.assign({}, l, { dr: 0, cr: 0 })); x.dr += l.dr || 0; x.cr += l.cr || 0; });
     const lines = Object.values(mg).map(l => { const n = l.dr - l.cr; const o = Object.assign({}, l); delete o.dr; delete o.cr; return n > 0 ? Object.assign(o, { dr: n }) : n < 0 ? Object.assign(o, { cr: -n }) : null; }).filter(Boolean);
-    const bad = after.filter(a => a.wip < 0);
+    /* negative only counts when THIS add makes it worse by Rs 1 or more — a few cents left by rounding (or a negative that was there before) never blocks (v3.29.10) */
+    const bad = after.filter(a => { const b = before.find(x => x.key === a.key), w0 = b ? b.wip : 0; return a.wip <= -100 && a.wip < Math.min(0, w0) - 100; });
     return { j, before, after, lines, pools, moved, bad, total: F.sum(after, a => a.cost) };
   };
   const rv = n => (document.querySelector('input[name=' + n + ']:checked') || {}).value;
