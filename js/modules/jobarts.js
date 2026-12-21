@@ -163,16 +163,33 @@
     const j = F.job(id), W = F.jobArtWip(id), logs = F.live('prd_logs').filter(l => l.job === id), S = F.jobColourStatus ? F.jobColourStatus(id) : {};
     /* labour still to do = process rate × pairs − piece work already entered (daily salaries are not piece work) */
     const pieceOf = key => F.sum(logs.filter(l => F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.std != null ? l.std : (l.amount || 0));   /* the standard value of the work done (pay may have been changed) */
-    /* materials still to issue = BOM QUANTITY not issued yet × today's cost (v3.28.1) — an article whose materials are all issued shows 0,
-       whatever the price of a material is today. Shared materials are split by each colour's BOM need; misc by its rate. */
-    const RM = (() => { const need = {}, tot = {}, iss = {}, issV = {}, mis = {}; let misT = 0;
-      (j.lines || []).forEach(l => { const k = F.key(l.item, l.variant || ''); (F.bomNeed([{ item: l.item, variant: l.variant || '', packs: l.packs || 0 }]) || []).forEach(n => { const mk = F.key(n.item, n.variant) + (n.allow ? '|amt' : ''), v = n.allow ? (n.amt || 0) : (n.qty || 0); (need[k] = need[k] || {})[mk] = ((need[k] || {})[mk] || 0) + v; tot[mk] = (tot[mk] || 0) + v; });
+    /* materials still to issue, PER ARTICLE (v3.29.12): what this article's BOM needs, less what was really issued FOR THIS ARTICLE.
+       Issues split over the articles that share them (by BOM use), issues tagged to an article, and materials moved to an article
+       when articles were added — all followed into each article. An article added with "own materials" that got none issued
+       needs its whole BOM (before, the job-wide totals hid that: B5512 showed 79/pair instead of 439). */
+    const RM = (() => { const arts = W.arts, idx = {}; arts.forEach((a, i) => { idx[a.key] = i; });
+      const need = arts.map(() => ({})), mis = {}; let misT = 0;
+      (j.lines || []).forEach(l => { const k = F.key(l.item, l.variant || ''), i = idx[k]; if (i == null) return; (F.bomNeed([{ item: l.item, variant: l.variant || '', packs: l.packs || 0 }]) || []).forEach(n => { const x = need[i][n.item] || (need[i][n.item] = { qty: 0, amt: 0, allow: !!n.allow, vars: {} }); if (n.allow) x.amt += n.amt || 0; else { x.qty += n.qty || 0; x.vars[n.variant || ''] = (x.vars[n.variant || ''] || 0) + (n.qty || 0); } });
         const it = F.item(l.item) || {}, mr = F.miscRateOf ? F.miscRateOf(it) * (l.packs || 0) * (it.pack || 1) : 0; if (mr) { mis[k] = (mis[k] || 0) + mr; misT += mr; } });
-      const ids = new Set(F.rows('prd_issues').filter(x => x.job === id && !['cancelled', 'void'].includes(x.status)).map(x => x.id));
-      F.rows('inv_moves').filter(x => ids.has((x.src || {}).id)).forEach(x => { const b = F.key(x.item, x.variant || ''); iss[b] = (iss[b] || 0) - (x.qty || 0); issV[b] = (issV[b] || 0) - (x.value || 0); });
+      /* the job's issue price of each material (value ÷ quantity issued) */
+      const ids = new Set(F.rows('prd_issues').filter(x => x.job === id && !['cancelled', 'void'].includes(x.status)).map(x => x.id)), iq = {}, iv = {};
+      F.rows('inv_moves').filter(x => ids.has((x.src || {}).id)).forEach(x => { iq[x.item] = (iq[x.item] || 0) - (x.qty || 0); iv[x.item] = (iv[x.item] || 0) - (x.value || 0); });
+      const unit = itm => iq[itm] > 1e-9 && iv[itm] > 0 ? iv[itm] / iq[itm] : 0;
+      /* material value that belongs to each article, per material */
+      const val = arts.map(() => ({})), untr = arts.map(() => 0);
+      F.ledger({ a: '1310', j: id }).forEach(l => { if (l.memo !== 'Material') return; const src = (l.je && l.je.src) || {}; if (src.t === 'misc') return; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
+        if (l.it) { if (i != null) val[i][l.it] = (val[i][l.it] || 0) + amt; else F.jobArtSplit(amt, 'm:' + l.it, arts).forEach((p, q) => { if (p) val[q][l.it] = (val[q][l.it] || 0) + p; }); }
+        else if (i != null) untr[i] += amt; });
+      /* moved to an article without the material named (older add-article entries): spread over that article's own BOM by value */
+      arts.forEach((a, i) => { if (!untr[i]) return; const nk = need[i], w = Object.keys(nk).map(itm => nk[itm].allow ? nk[itm].amt : nk[itm].qty * (unit(itm) || F.avgCost(itm, '') || 0)), sw = F.sum(w, x => x);
+        if (sw > 0) Object.keys(nk).forEach((itm, q) => { val[i][itm] = (val[i][itm] || 0) + untr[i] * w[q] / sw; }); });
       const misLeft = Math.max(0, misT - (F.miscCharged ? F.miscCharged(id) : 0));
-      return key => { const nk = need[key] || {}; let r = 0; Object.keys(nk).forEach(mk => { if (!tot[mk]) return; const amt = /\|amt$/.test(mk), b = mk.replace(/\|amt$/, ''), left = Math.max(0, tot[mk] - (amt ? (issV[b] || 0) : (iss[b] || 0))), share = left * nk[mk] / tot[mk];
-          if (share <= 1e-9) return; const [mi, mv] = b.split('|'); r += amt ? share : share * F.avgCost(mi, mv || ''); }); if (misT && mis[key]) r += misLeft * mis[key] / misT; return Math.round(r); }; })();
+      return key => { const i = idx[key]; if (i == null) return 0; const nk = need[i]; let r = 0;
+        Object.keys(nk).forEach(itm => { const x = nk[itm], v = Math.max(0, val[i][itm] || 0);
+          if (x.allow) { r += Math.max(0, x.amt - v); return; }
+          const u = unit(itm), got = u > 0 ? v / u : 0, left = Math.max(0, x.qty - got); if (left <= 1e-9) return;
+          Object.entries(x.vars).forEach(([vr, q]) => { r += left * q / x.qty * F.avgCost(itm, vr); }); });
+        if (misT && mis[key]) r += misLeft * mis[key] / misT; return Math.round(r); }; })();
     const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = RM(a.key);
       return { key: a.key, va: F.variant(a.variant) || {}, pairs: a.pairs, packs: a.packs, relPairs: a.relPairs, rel: a.rel, wip: a.wip, mat: a.Material, labour: a.Labour, oh: a.Overhead + a.Adjustment, charged, perPair: Math.round(charged / Math.max(1, a.pairs)), remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, a.pairs)), wipPair: a.wipPair, st: S[a.key] }; };
     return Object.values(F.by(W.arts, a => a.item)).map(g => { const a0 = g[0], it = a0.it || {}, bomP = (it.bom || []).length ? F.bomCostPair(it) : 0, lab = F.labourPerPair ? F.labourPerPair(a0.item, j.date) : 0;
