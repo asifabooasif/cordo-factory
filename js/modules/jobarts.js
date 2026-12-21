@@ -176,28 +176,33 @@
       F.rows('inv_moves').filter(x => ids.has((x.src || {}).id)).forEach(x => { iq[x.item] = (iq[x.item] || 0) - (x.qty || 0); iv[x.item] = (iv[x.item] || 0) - (x.value || 0); });
       const unit = itm => iq[itm] > 1e-9 && iv[itm] > 0 ? iv[itm] / iq[itm] : 0;
       /* material value that belongs to each article, per material */
-      const val = arts.map(() => ({})), untr = arts.map(() => 0);
-      F.ledger({ a: '1310', j: id }).forEach(l => { if (l.memo !== 'Material') return; const src = (l.je && l.je.src) || {}; if (src.t === 'misc') return; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
+      const val = arts.map(() => ({})), untr = arts.map(() => 0), mv = arts.map(() => 0); let mvShared = 0;
+      const rootT = je => { let x = je, n = 0; while (x && x.src && x.src.t === 'void' && n++ < 5) x = F.get('acc_journal', x.src.id) || null; return (x && x.src && x.src.t) || ''; };
+      F.ledger({ a: '1310', j: id }).forEach(l => { if (l.memo !== 'Material') return; const src = (l.je && l.je.src) || {}; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
+        if (src.t === 'misc' || rootT(l.je) === 'misc') { if (i != null) mv[i] += amt; else mvShared += amt; return; }   /* small materials (glue, thread…) charged at the misc rate — per article too */
         if (l.it) { if (i != null) val[i][l.it] = (val[i][l.it] || 0) + amt; else F.jobArtSplit(amt, 'm:' + l.it, arts).forEach((p, q) => { if (p) val[q][l.it] = (val[q][l.it] || 0) + p; }); }
         else if (i != null) untr[i] += amt; });
       /* moved to an article without the material named (older add-article entries): spread over that article's own BOM by value */
       arts.forEach((a, i) => { if (!untr[i]) return; const nk = need[i], w = Object.keys(nk).map(itm => nk[itm].allow ? nk[itm].amt : nk[itm].qty * (unit(itm) || F.avgCost(itm, '') || 0)), sw = F.sum(w, x => x);
         if (sw > 0) Object.keys(nk).forEach((itm, q) => { val[i][itm] = (val[i][itm] || 0) + untr[i] * w[q] / sw; }); });
-      const misLeft = Math.max(0, misT - (F.miscCharged ? F.miscCharged(id) : 0));
-      return key => { const i = idx[key]; if (i == null) return 0; const nk = need[i]; let r = 0;
+      /* misc charged without an article: spread by each article's misc rate */
+      if (mvShared) arts.forEach((a, i) => { if (misT && mis[a.key]) mv[i] += mvShared * mis[a.key] / misT; });
+      const fn = key => { const i = idx[key]; if (i == null) return 0; const nk = need[i]; let r = 0;
         Object.keys(nk).forEach(itm => { const x = nk[itm], v = Math.max(0, val[i][itm] || 0);
           if (x.allow) { r += Math.max(0, x.amt - v); return; }
           const u = unit(itm), got = u > 0 ? v / u : 0, left = Math.max(0, x.qty - got); if (left <= 1e-9) return;
           Object.entries(x.vars).forEach(([vr, q]) => { r += left * q / x.qty * F.avgCost(itm, vr); }); });
-        if (misT && mis[key]) r += misLeft * mis[key] / misT; return Math.round(r); }; })();
-    const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = RM(a.key);
-      return { key: a.key, va: F.variant(a.variant) || {}, pairs: a.pairs, packs: a.packs, relPairs: a.relPairs, rel: a.rel, wip: a.wip, mat: a.Material, labour: a.Labour, oh: a.Overhead + a.Adjustment, charged, perPair: Math.round(charged / Math.max(1, a.pairs)), remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, a.pairs)), wipPair: a.wipPair, st: S[a.key] }; };
+        if (mis[key]) r += Math.max(0, mis[key] - mv[i]); return Math.round(r); };
+      fn.misLeft = key => { const i = idx[key]; return i == null || !mis[key] ? 0 : Math.round(Math.max(0, mis[key] - mv[i])); };   /* small materials (misc rate) still to charge */
+      return fn; })();
+    const one = (a, it, bomP, lab) => { const charged = a.Material + a.Labour + a.Overhead + a.Adjustment, remLab = Math.max(0, lab * a.pairs - pieceOf(a.key)), remMat = RM(a.key), remMis = RM.misLeft(a.key);
+      return { key: a.key, remMis, va: F.variant(a.variant) || {}, pairs: a.pairs, packs: a.packs, relPairs: a.relPairs, rel: a.rel, wip: a.wip, mat: a.Material, labour: a.Labour, oh: a.Overhead + a.Adjustment, charged, perPair: Math.round(charged / Math.max(1, a.pairs)), remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, a.pairs)), wipPair: a.wipPair, st: S[a.key] }; };
     return Object.values(F.by(W.arts, a => a.item)).map(g => { const a0 = g[0], it = a0.it || {}, bomP = (it.bom || []).length ? F.bomCostPair(it) : 0, lab = F.labourPerPair ? F.labourPerPair(a0.item, j.date) : 0;
       const colours = g.map(a => one(a, it, bomP, lab)), s = f => F.sum(colours, f), pairs = s(c => c.pairs), mat = s(c => c.mat), labour = s(c => c.labour), oh = s(c => c.oh), charged = mat + labour + oh;
       const remLab = s(c => c.remLab), remMat = s(c => c.remMat), keys = new Set(g.map(a => a.key)), det = { Material: {}, Labour: {}, Overhead: {}, Adjustment: {} };
       g.forEach(a => Object.keys(det).forEach(c => Object.entries((a.det || {})[c] || {}).forEach(([lab, v]) => { det[c][lab] = (det[c][lab] || 0) + v; })));
       return { id: id + '|' + a0.item, item: a0.item, it, g, colours, pairs, packs: s(c => c.packs), relPairs: s(c => c.relPairs), rel: s(c => c.rel), wip: s(c => c.wip), mat, labour, oh, charged, perPair: Math.round(charged / Math.max(1, pairs)),
-        bomP, lab, stdPair: bomP + lab, remLab, remMat, est: Math.round((charged + remLab + remMat) / Math.max(1, pairs)), sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0, logs: logs.filter(l => keys.has(F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || ''))), det };
+        bomP, lab, stdPair: bomP + lab, remLab, remMat, remMis: s(c => c.remMis), est: Math.round((charged + remLab + remMat) / Math.max(1, pairs)), sellPair: it.price && it.pack ? Math.round(it.price / it.pack) : 0, logs: logs.filter(l => keys.has(F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || ''))), det };
     });
   };
   /* each colour with its production status: ● green complete · ● amber part made · ● grey not started · ● blue released */
