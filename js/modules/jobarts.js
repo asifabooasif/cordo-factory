@@ -52,7 +52,11 @@
       else if (cat === 'Material' && l.it) add('m:' + l.it, cat, lab, amt);
       else add('pairs', cat, lab, amt);
     });
-    Object.entries(shared).forEach(([wk, cats]) => Object.entries(cats).forEach(([cat, labs]) => Object.entries(labs).forEach(([lab, amt]) => { F.jobArtSplit(amt, wk, arts).forEach((p, i) => { arts[i][cat] += p; addDet(arts[i].det, cat, lab, p); }); })));
+    /* a shared pool is split ONCE on its total, so its entries that cancel each other (a cost and the move that took it away) leave exactly 0 on every colour —
+       splitting entry by entry rounded each one and could leave a few cents behind (B5512 BLACK -0.05, v3.29.10). The entry-by-entry split stays for the breakdown only. */
+    Object.entries(shared).forEach(([wk, cats]) => Object.entries(cats).forEach(([cat, labs]) => { const tot = F.sum(Object.values(labs), v => v), parts = F.jobArtSplit(tot, wk, arts), got = arts.map(() => 0);
+      Object.entries(labs).forEach(([lab, amt]) => { F.jobArtSplit(amt, wk, arts).forEach((p, i) => { addDet(arts[i].det, cat, lab, p); got[i] += p; }); });
+      parts.forEach((p, i) => { arts[i][cat] += p; if (p !== got[i]) addDet(arts[i].det, cat, 'Rounding', p - got[i]); }); }));
     F.live('prd_releases').concat(pend.rels || []).filter(r => r.job === jid && r.status !== 'cancelled').forEach(r => r.lines.forEach(l => { const k = F.key(l.item, l.variant); if (A[k]) { A[k].rel += l.value || 0; A[k].relPairs += l.pairs || 0; } }));
     let untag = 0; relAdj.forEach(l => { const v = (l.cr || 0) - (l.dr || 0); if (l.ja && A[l.ja]) A[l.ja].rel += v; else untag += v; });
     if (untag) { const parts = splitS(untag, arts.map(a => a.relPairs)) || splitS(untag, arts.map(a => a.pairs)); parts.forEach((p, i) => { arts[i].rel += p; }); }
