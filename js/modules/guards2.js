@@ -21,6 +21,7 @@
       const isNew = !old || old.date !== r.date || old.job !== r.job; if (!isNew || !r.job) return;
       const pend = (ops.find(x => x.col === 'prd_jobs' && x.rec && x.rec.id === r.job) || {}).rec, j = pend || F.get('prd_jobs', r.job); if (!j) return;
       if (r.date && j.date && r.date < j.date) bad.push(`${JOBDOCS[o.col]}${r.no ? ' ' + r.no : ''} is dated ${fd(r.date)}, but ${j.no} starts on ${fd(j.date)}. Change the date to ${fd(j.date)} or later, or choose the right job.`);
+      if (r.date && j.endDate && r.date > j.endDate && o.col !== 'prd_releases' && j.status === 'open') bad.push(`${j.no}: the work ended on ${fd(j.endDate)} — ${JOBDOCS[o.col].toLowerCase()}${r.no ? ' ' + r.no : ''} dated ${fd(r.date)} can't go to it. Choose the right job.`);
       if (!pend && j.status !== 'open' && o.col !== 'prd_releases') bad.push(`${j.no} is ${j.status} — new ${JOBDOCS[o.col].toLowerCase()}s can't be added. Re-open the job first, or choose the right job.`); });
     return bad; };
 

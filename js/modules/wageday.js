@@ -10,10 +10,10 @@
     logs.forEach(l => { const k = l.job + '#' + F.key(l.item, l.variant); m[k] = (m[k] || 0) + l.amount; });
     let sh = Object.entries(m).map(([k, v]) => { const [job, art] = k.split('#'); return { job, art, p: v }; });
     if (!sh.length) { let ds = Array.isArray(dates) && dates.length ? dates.filter(d => d >= from && d <= to) : (() => { const x = []; for (let d = from; d <= to; d = F.addDays(d, 1)) x.push(d); return x; })();
-      const open = F.rows('prd_jobs').filter(j => j.status === 'open'); const work = ds.filter(d => open.some(j => j.date <= d)); if (work.length) ds = work;
-      const acc = {}; ds.forEach(d => { const js = open.filter(j => j.date <= d); const P = F.sum(js, j => Math.max(1, j.pairs || 0)); js.forEach(j => { acc[j.id] = (acc[j.id] || 0) + Math.max(1, j.pairs || 0) / P / ds.length; }); });
+      const open = F.rows('prd_jobs').filter(j => j.status === 'open'); const on = (j, d) => j.date <= d && !(j.endDate && d > j.endDate); const work = ds.filter(d => open.some(j => on(j, d))); if (work.length) ds = work;
+      const acc = {}; ds.forEach(d => { const js = open.filter(j => on(j, d)); const P = F.sum(js, j => Math.max(1, j.pairs || 0)); js.forEach(j => { acc[j.id] = (acc[j.id] || 0) + Math.max(1, j.pairs || 0) / P / ds.length; }); });
       sh = Object.entries(acc).map(([job, w]) => ({ job, p: Math.round(w * 1e6) })).filter(x => x.p > 0);
-      if (!sh.length) sh = open.filter(j => j.date <= to).map(j => ({ job: j.id, p: Math.max(1, j.pairs || 0) })); }
+      if (!sh.length) sh = open.filter(j => j.date <= to && !(j.endDate && from > j.endDate)).map(j => ({ job: j.id, p: Math.max(1, j.pairs || 0) })); }
     return sh.length ? sh : null;
   };
   /* the job charges of a run — the same rule when the run is posted and when the Brain checks it later */
