@@ -13,7 +13,7 @@
   const esc = F.esc, q3 = v => Math.round(v * 1000) / 1000;
   /* what each article (colour key) still needs of each material item — { artKey: { matItem: {left, vars:{v:q}, need} } } */
   F.issLeftByArt = jid => { const j = F.job(jid); if (!j || !F.jobMatState) return {}; const S = F.jobMatState(jid), out = {};
-    [...new Set((j.lines || []).map(l => F.key(l.item, l.variant || '')))].forEach(k => { S.detail(k).forEach(d => { if (d.misc || d.allow || !(d.left > 1e-9)) return; (out[k] = out[k] || {})[d.item] = { left: d.left, need: d.need }; }); });
+    [...new Set((j.lines || []).map(l => F.key(l.item, l.variant || '')))].forEach(k => { S.detail(k).forEach(d => { if (d.misc || d.allow || !(d.left > 1e-9)) return; (out[k] = out[k] || {})[d.item] = { left: d.left, need: d.need, whole: !!d.whole, vars: d.vars || {} }; }); });
     return out; };
   /* the material variants a BOM uses for an article — to fill the grid by material item + variant */
   const matVars = (jid, artKey, matItem) => { const [item, variant] = artKey.split('|'), j = F.job(jid), packs = F.sum((j.lines || []).filter(l => F.key(l.item, l.variant || '') === artKey), l => l.packs || 0), m = {};
@@ -21,9 +21,13 @@
   const stockOn = (it, v, d) => F.sum(F.rows('inv_moves').filter(x => x.item === it && (x.variant || '') === (v || '') && x.date <= d), x => x.qty || 0);
   const forKeys = (jid, L) => { const f = F.val('is_for') || ''; return f ? [f] : Object.keys(L); };
   const fillRows = (jid, inStockOnly) => { const L = F.issLeftByArt(jid), keys = forKeys(jid, L), want = {}, date = F.val('is_d') || F.today();
-    keys.forEach(k => Object.entries(L[k] || {}).forEach(([mi, x]) => { const mv = matVars(jid, k, mi), tot = F.sum(Object.values(mv), v => v) || 1; Object.entries(mv).forEach(([v, q]) => { const sk = F.key(mi, v); want[sk] = (want[sk] || 0) + x.left * q / tot; }); }));
+    keys.forEach(k => Object.entries(L[k] || {}).forEach(([mi, x]) => { const mv = Object.keys(x.vars || {}).length ? x.vars : matVars(jid, k, mi), vs = Object.keys(mv);
+      /* whole units (soles, pairs, pieces): split the balance in whole numbers — never 23.333 soles (v3.29.18) */
+      const parts = x.whole ? F.split(Math.round(x.left), vs.map(v => Math.round(mv[v] * 1000))) : vs.map(v => x.left * mv[v] / (F.sum(Object.values(mv), q => q) || 1));
+      vs.forEach((v, n) => { const sk = F.key(mi, v); want[sk] = (want[sk] || 0) + parts[n]; }); }));
+    const wholeOf = mi => { const it = F.item(mi) || {}; return /^(pr|prs|pair|pairs|pc|pcs|piece|pieces|nos|no|each|set|sets|unit|units)$/i.test(String(it.unit || '').trim()); };
     const rows = [], short = [];
-    Object.entries(want).forEach(([sk, q]) => { const [mi, v] = sk.split('|'), have = Math.max(0, Math.min(stockOn(mi, v, date), F.stock(mi, v).qty || 0)), qq = q3(q), take = inStockOnly ? q3(Math.min(qq, have)) : qq;
+    Object.entries(want).forEach(([sk, q]) => { const [mi, v] = sk.split('|'), have = Math.max(0, Math.min(stockOn(mi, v, date), F.stock(mi, v).qty || 0)), w = wholeOf(mi), qq = w ? Math.round(q) : q3(q), take = inStockOnly ? (w ? Math.min(qq, Math.floor(have + 1e-9)) : q3(Math.min(qq, have))) : qq;
       if (take > 0) rows.push({ sku: sk, qty: take }); if (qq - (inStockOnly ? take : Math.min(qq, have)) > 0.0005) short.push(`${esc(F.skuLabel(mi, v))}: needs ${F.qf(qq)}, ${inStockOnly ? 'issuing ' + F.qf(take) : 'in stock ' + F.qf(q3(have))} → <b>${F.qf(q3(qq - (inStockOnly ? take : Math.min(qq, have))))} stays to issue</b>`); });
     F.G.is.rows = rows; F.gridRedraw('is');
     const box = F.$('is_short'); if (box) box.innerHTML = short.length ? `<div class="note warn"><b>Not enough in stock — the rest stays "still to issue" on each article:</b><br>${short.join('<br>')}<br><small>Buy them (GRN), then issue again — finished pairs of an article are allowed only up to what its materials cover.</small></div>` : (rows.length ? '<div class="note ok">Everything still needed is in stock.</div>' : '<div class="note">Nothing still to issue for this choice.</div>'); };

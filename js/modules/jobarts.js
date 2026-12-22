@@ -169,12 +169,22 @@
       const ids = new Set(F.rows('prd_issues').filter(x => x.job === id && !['cancelled', 'void'].includes(x.status) && (!to || x.date <= to)).map(x => x.id)), iq = {}, iv = {};
       F.rows('inv_moves').filter(x => ids.has((x.src || {}).id) && (!to || x.date <= to)).forEach(x => { iq[x.item] = (iq[x.item] || 0) - (x.qty || 0); iv[x.item] = (iv[x.item] || 0) - (x.value || 0); });
       const unit = itm => iq[itm] > 1e-9 && iv[itm] > 0 ? iv[itm] / iq[itm] : 0;
+      /* quantity per rupee of each issue line — so issued QUANTITIES are followed exactly, whatever the price (v3.29.18) */
+      const rq = {}; F.rows('inv_moves').filter(x => ids.has((x.src || {}).id) && (!to || x.date <= to)).forEach(x => { const k = x.src.id + '|' + x.item, r = rq[k] || (rq[k] = { q: 0, v: 0 }); r.q += Math.abs(x.qty || 0); r.v += Math.abs(x.value || 0); });
+      const ratio = (sid, it) => { const r = rq[sid + '|' + it]; return r && r.v > 0 ? r.q / r.v : 0; };
+      const rootSrc = je => { let x = je, n = 0; while (x && x.src && x.src.t === 'void' && n++ < 5) x = F.get('acc_journal', x.src.id) || null; return (x && x.src) || {}; };
+      const whole = itm => { const it = F.item(itm) || {}; return /^(pr|prs|pair|pairs|pc|pcs|piece|pieces|nos|no|each|set|sets|unit|units)$/i.test(String(it.unit || '').trim()); };
+      const qv = arts.map(() => ({})), qvV = arts.map(() => ({}));
+      const addQ = (i, it, amt, sid) => { const r = ratio(sid, it); if (!r) return; qv[i][it] = (qv[i][it] || 0) + amt * r; qvV[i][it] = (qvV[i][it] || 0) + amt; };
+      const gotOf = (i, itm) => { const v = val[i][itm] || 0, vq = qvV[i][itm] || 0, u = unit(itm); let g = (qv[i][itm] || 0) + (u > 0 ? (v - vq) / u : 0); if (whole(itm) && Math.abs(g - Math.round(g)) < 0.02) g = Math.round(g); return Math.max(0, g); };
+      const leftOf = (x, g, itm) => { let l = Math.max(0, x.qty - g); if (whole(itm)) l = Math.round(l); return l; };
       /* material value that belongs to each article, per material */
       const val = arts.map(() => ({})), untr = arts.map(() => 0), mv = arts.map(() => 0); let mvShared = 0;
       const rootT = je => { let x = je, n = 0; while (x && x.src && x.src.t === 'void' && n++ < 5) x = F.get('acc_journal', x.src.id) || null; return (x && x.src && x.src.t) || ''; };
       F.ledger({ a: '1310', j: id, to }).forEach(l => { if (l.memo !== 'Material') return; const src = (l.je && l.je.src) || {}; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
         if (src.t === 'misc' || rootT(l.je) === 'misc') { if (i != null) mv[i] += amt; else mvShared += amt; return; }   /* small materials (glue, thread…) charged at the misc rate — per article too */
-        if (l.it) { if (i != null) val[i][l.it] = (val[i][l.it] || 0) + amt; else F.jobArtSplit(amt, 'm:' + l.it, arts).forEach((p, q) => { if (p) val[q][l.it] = (val[q][l.it] || 0) + p; }); }
+        if (l.it) { const rs = rootSrc(l.je), sid = ['issue', 'mreturn'].includes(rs.t) ? rs.id : null;
+          if (i != null) { val[i][l.it] = (val[i][l.it] || 0) + amt; if (sid) addQ(i, l.it, amt, sid); } else F.jobArtSplit(amt, 'm:' + l.it, arts).forEach((p, q) => { if (p) { val[q][l.it] = (val[q][l.it] || 0) + p; if (sid) addQ(q, l.it, p, sid); } }); }
         else if (i != null) untr[i] += amt; });
       /* moved to an article without the material named (older add-article entries): spread over that article's own BOM by value */
       arts.forEach((a, i) => { if (!untr[i]) return; const nk = need[i], w = Object.keys(nk).map(itm => nk[itm].allow ? nk[itm].amt : nk[itm].qty * (unit(itm) || F.avgCost(itm, '') || 0)), sw = F.sum(w, x => x);
@@ -184,15 +194,15 @@
       const fn = key => { const i = idx[key]; if (i == null) return 0; const nk = need[i]; let r = 0;
         Object.keys(nk).forEach(itm => { const x = nk[itm], v = Math.max(0, val[i][itm] || 0);
           if (x.allow) { r += Math.max(0, x.amt - v); return; }
-          const u = unit(itm), got = u > 0 ? v / u : 0, left = Math.max(0, x.qty - got); if (left <= 1e-9) return;
+          const got = gotOf(i, itm), left = leftOf(x, got, itm); if (left <= 1e-9) return;
           Object.entries(x.vars).forEach(([vr, q]) => { r += left * q / x.qty * F.avgCost(itm, vr); }); });
         if (mis[key]) r += Math.max(0, mis[key] - mv[i]); return Math.round(r); };
       /* per material of the article's BOM: needed, issued for it, still to issue (v3.29.14) */
       fn.detail = key => { const i = idx[key]; if (i == null) return []; const nk = need[i], out = [];
         Object.keys(nk).forEach(itm => { const x = nk[itm], v = Math.max(0, val[i][itm] || 0), u = unit(itm);
           if (x.allow) { out.push({ item: itm, allow: true, needAmt: x.amt, issV: v, leftV: Math.max(0, x.amt - v) }); return; }
-          const got = u > 0 ? v / u : 0, left = Math.max(0, x.qty - got); let leftV = 0; Object.entries(x.vars).forEach(([vr, q]) => { leftV += left * q / x.qty * F.avgCost(itm, vr); });
-          out.push({ item: itm, need: x.qty, iss: got, left, issV: v, leftV }); });
+          const got = gotOf(i, itm), left = leftOf(x, got, itm); let leftV = 0; Object.entries(x.vars).forEach(([vr, q]) => { leftV += left * q / x.qty * F.avgCost(itm, vr); });
+          out.push({ item: itm, need: x.qty, iss: got, left, issV: v, leftV, whole: whole(itm), vars: x.vars }); });
         if (mis[key]) out.push({ misc: true, needAmt: mis[key], issV: Math.max(0, mv[i]), leftV: Math.max(0, mis[key] - mv[i]) });
         return out; };
       fn.misLeft = key => { const i = idx[key]; return i == null || !mis[key] ? 0 : Math.round(Math.max(0, mis[key] - mv[i])); };   /* small materials (misc rate) still to charge */
