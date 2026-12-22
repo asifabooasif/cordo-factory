@@ -41,7 +41,7 @@
     for (let d = start; d <= date; d = F.addDays(d, 1)) { if (done(d) || pend.has(d) || F.locked(d) || (F.dayWeight && !F.dayWeight(d)) || !F.dailyFixedRate(d.slice(0, 7))) continue; if (F.txAbsorbDay(t, d) != null) n++; } return n; };
   /* jobs active on a date, still open now, with their size */
   /* jobs open on a day (a re-opened job is not charged for the days it was closed) */
-  const activeOn = d => F.rows('prd_jobs').filter(j => j.status === 'open' && j.date <= d && !(j.closed || []).some(([c, r]) => d > c && d < r));
+  const activeOn = d => F.rows('prd_jobs').filter(j => j.status === 'open' && j.date <= d && !(j.endDate && d > j.endDate) && !(j.closed || []).some(([c, r]) => d > c && d < r));
   /* how a day's fixed cost is shared between the open jobs (Settings → absorbBy):
      · 'work'      (default) by the work done that day — standard labour value of the day's production lines.
                    A job that made nothing that day gets nothing. If no production is entered for the day
