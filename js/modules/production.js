@@ -75,7 +75,10 @@
     const iss = kind === 'return' ? issued(job.id) : null;
     lines.forEach(l => {
       let v;
-      if (kind === 'return') { const x = iss[F.key(l.item, l.variant)]; if (!x || x.qty < l.qty - 1e-9) throw new Error('Cannot return more ' + F.skuLabel(l.item, l.variant) + ' than was issued to the job (' + F.qf(x ? x.qty : 0) + ')'); v = Math.round(x.value * l.qty / x.qty); t.in({ date, item: l.item, variant: l.variant, qty: l.qty, value: v, type: 'return from job', src, job: job.id }); jl.push({ a: F.stockAcc(l.item), dr: v, it: l.item }, { a: '1310', cr: v, j: job.id, it: l.item, memo: 'Material' }); }
+      if (kind === 'return') { const x = iss[F.key(l.item, l.variant)]; if (!x || x.qty < l.qty - 1e-9) throw new Error('Cannot return more ' + F.skuLabel(l.item, l.variant) + ' than was issued to the job (' + F.qf(x ? x.qty : 0) + ')'); v = Math.round(x.value * l.qty / x.qty); t.in({ date, item: l.item, variant: l.variant, qty: l.qty, value: v, type: 'return from job', src, job: job.id }); jl.push({ a: F.stockAcc(l.item), dr: v, it: l.item });
+        /* returned from the articles it is returned for (v3.29.19) */
+        const rg = F.S._issTag && F.S._issTag.ret && F.S._issTag.job === job.id && F.S._issTag.tags[l.item], rw = rg && F.split(v, rg.map(x => x.w));
+        if (rw && F.sum(rg, x => x.w) > 0) rg.forEach((x, i) => { if (rw[i]) jl.push({ a: '1310', cr: rw[i], j: job.id, ja: x.key || undefined, it: l.item, memo: 'Material' }); }); else jl.push({ a: '1310', cr: v, j: job.id, it: l.item, memo: 'Material' }); }
       else if (l.allow) {
         /* allowance: charge exactly the Rs amount, take the matching quantity out at average cost */
         const st = t.stock(l.item, l.variant); if (!(l.amt > 0)) throw new Error('Allowance amount missing for ' + F.skuLabel(l.item, l.variant));
