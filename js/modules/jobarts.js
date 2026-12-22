@@ -128,7 +128,7 @@
     const un = F.unallocated().filter(x => x.je.date >= j.date);
     if (!F.ask(`Complete ${j.no}?\n\nRemaining work in progress ${F.m(wip)} is added to each article's released pairs at its own cost: the share of packs still in stock goes to finished-goods value, the share already sold goes to 5390 Job cost adjustments.${un.length ? '\n\nNote: ' + un.length + ' production cost entries since the job started are not allocated to any job yet.' : ''}`)) return;
     F.run('jobc', t => {
-      const date = j.lastDate && j.lastDate > F.today() ? j.lastDate : F.today(), cid = F.uid(), src = { t: 'complete', id: cid, no: j.no }, jl = []; if (F.txAbsorbUpTo) F.txAbsorbUpTo(t, date); const W = F.jobArtWip(id, pending(t)), done = W.arts.filter(a => a.relPairs > 0), idle = W.arts.filter(a => !a.relPairs);
+      const date = j.endDate && j.endDate <= F.today() ? j.endDate : j.lastDate && j.lastDate > F.today() ? j.lastDate : F.today(), cid = F.uid(), src = { t: 'complete', id: cid, no: j.no }, jl = []; if (F.txAbsorbUpTo) F.txAbsorbUpTo(t, date); const W = F.jobArtWip(id, pending(t)), done = W.arts.filter(a => a.relPairs > 0), idle = W.arts.filter(a => !a.relPairs);
       /* WIP of articles never released is shared over released ones by pairs released */
       /* by article number: every released pair of an article ends at the same final cost (all its costs ÷ its released pairs) */
       const ex = done.map(() => 0), base = done.map(a => a.wip); let extra = 0;
