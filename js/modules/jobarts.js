@@ -177,11 +177,27 @@
       const qv = arts.map(() => ({})), qvV = arts.map(() => ({}));
       const addQ = (i, it, amt, sid) => { const r = ratio(sid, it); if (!r) return; qv[i][it] = (qv[i][it] || 0) + amt * r; qvV[i][it] = (qvV[i][it] || 0) + amt; };
       const gotOf = (i, itm) => { const v = val[i][itm] || 0, vq = qvV[i][itm] || 0, u = unit(itm); let g = (qv[i][itm] || 0) + (u > 0 ? (v - vq) / u : 0); if (whole(itm) && Math.abs(g - Math.round(g)) < 0.02) g = Math.round(g); return Math.max(0, g); };
-      const leftOf = (x, g, itm) => { let l = Math.max(0, x.qty - g); if (whole(itm)) l = Math.round(l); return l; };
+      const leftOf = (x, g, itm) => { let l = Math.max(0, x.qty - g); if (whole(itm)) l = Math.round(l); else if (l <= Math.max(0.001, x.qty * 0.005)) l = 0; return l; };   /* dust from rounding is not a shortage */
       /* material value that belongs to each article, per material */
       const val = arts.map(() => ({})), untr = arts.map(() => 0), mv = arts.map(() => 0); let mvShared = 0;
       const rootT = je => { let x = je, n = 0; while (x && x.src && x.src.t === 'void' && n++ < 5) x = F.get('acc_journal', x.src.id) || null; return (x && x.src && x.src.t) || ''; };
-      F.ledger({ a: '1310', j: id, to }).forEach(l => { if (l.memo !== 'Material') return; const src = (l.je && l.je.src) || {}; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
+      /* older add-article entries moved materials to articles without naming the material: rebuild which material from the same entry —
+         its pool lines name each material and amount, and they were shared by each article's BOM use (v3.29.19) */
+      const LED = F.ledger({ a: '1310', j: id, to }), legacy = {};
+      { const byJe = {}; LED.forEach(l => { if (l.memo !== 'Material' || !l.je || rootSrc(l.je).t !== 'jobadd') return; (byJe[l.je.id] = byJe[l.je.id] || []).push(l); });
+        Object.entries(byJe).forEach(([jeId, ls]) => { const rec = ls.filter(l => l.ja && !l.it && idx[l.ja] != null), pool = ls.filter(l => l.it && !l.ja); if (!rec.length || !pool.length) return;
+          const sgn = rec.reduce((s2, l) => s2 + (l.dr || 0) - (l.cr || 0), 0) >= 0 ? 1 : -1, R = {}; rec.forEach(l => { R[idx[l.ja]] = (R[idx[l.ja]] || 0) + (l.dr || 0) - (l.cr || 0); });
+          const P = {}; pool.forEach(l => { P[l.it] = (P[l.it] || 0) + (l.cr || 0) - (l.dr || 0); });
+          if (Object.values(R).some(v => v < 0) || Object.values(P).some(v => v < 0)) return;   /* only simple moves of materials to articles are rebuilt */
+          const ks = Object.keys(R).map(Number), x = {}; ks.forEach(k => { x[k] = {}; });
+          Object.entries(P).forEach(([m, amt]) => { const w = ks.map(k => ((need[k][m] || {}).qty || 0) * (unit(m) || F.avgCost(m, '') || 1)), sw = F.sum(w, v => v); if (sw > 0) ks.forEach((k, q) => { x[k][m] = amt * w[q] / sw; }); });
+          for (let it2 = 0; it2 < 30; it2++) { ks.forEach(k => { const t2 = F.sum(Object.values(x[k]), v => v); if (t2 && R[k]) Object.keys(x[k]).forEach(m => { x[k][m] *= R[k] / t2; }); });
+            Object.keys(P).forEach(m => { const t2 = F.sum(ks, k => x[k][m] || 0); if (t2) ks.forEach(k => { if (x[k][m]) x[k][m] *= P[m] / t2; }); }); }
+          rec.forEach(l => { legacy[l.id || (jeId + '|' + l.ja + '|' + ((l.dr || 0) - (l.cr || 0)))] = true; });
+          legacy['§' + jeId] = { x, sgn }; }); }
+      Object.keys(legacy).filter(k => k[0] === '§').forEach(k => { const { x } = legacy[k]; Object.entries(x).forEach(([i, ms]) => Object.entries(ms).forEach(([m, v]) => { val[i][m] = (val[i][m] || 0) + v; })); });
+      const isLegacy = l => l.je && legacy['§' + l.je.id] && l.ja && !l.it && idx[l.ja] != null;
+      LED.forEach(l => { if (l.memo !== 'Material') return; if (isLegacy(l)) return; const src = (l.je && l.je.src) || {}; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
         if (src.t === 'misc' || rootT(l.je) === 'misc') { if (i != null) mv[i] += amt; else mvShared += amt; return; }   /* small materials (glue, thread…) charged at the misc rate — per article too */
         if (l.it) { const rs = rootSrc(l.je), sid = ['issue', 'mreturn'].includes(rs.t) ? rs.id : null;
           if (i != null) { val[i][l.it] = (val[i][l.it] || 0) + amt; if (sid) addQ(i, l.it, amt, sid); } else F.jobArtSplit(amt, 'm:' + l.it, arts).forEach((p, q) => { if (p) { val[q][l.it] = (val[q][l.it] || 0) + p; if (sid) addQ(q, l.it, p, sid); } }); }
