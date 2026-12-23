@@ -18,7 +18,7 @@
    ============================================================================ */
 (F => {
   const R = F.REPORTS, rep = F.addReport, esc = F.esc, m = F.m, q = F.qf;
-  const NEW = new Set(['cf3', 'nrv', 'jobvar', 'breakev', 'gratuity', 'taxwatch', 'doubt', 'plmonth', 'salestrend', 'custprof', 'collect', 'suppspend', 'cashpos', 'chqcal', 'stockage', 'paymonth', 'workprod', 'exptrend', 'jobana', 'artana', 'mattrack', 'wipjobs']);
+  const NEW = new Set(['lateint', 'cf3', 'nrv', 'jobvar', 'breakev', 'gratuity', 'taxwatch', 'doubt', 'plmonth', 'salestrend', 'custprof', 'collect', 'suppspend', 'cashpos', 'chqcal', 'stockage', 'paymonth', 'workprod', 'exptrend', 'jobana', 'artana', 'mattrack', 'wipjobs']);
   const ok = (a, b) => a === b ? '<span class="good">✓ agrees with the ledger</span>' : `<span class="bad">✗ differs by ${m(a - b)}</span>`;
   const nextMonth = ym => { let [y, mo] = ym.split('-').map(Number); mo++; if (mo > 12) { mo = 1; y++; } return y + '-' + String(mo).padStart(2, '0'); };
   const months = (from, to) => { const out = []; let ym = from.slice(0, 7); while ((ym + '-01') <= to && out.length < 36) { const nx = nextMonth(ym), e = F.addDays(nx + '-01', -1), a = ym + '-01'; out.push([a < from ? from : a, e > to ? to : e, ym]); ym = nx; } return out; };
