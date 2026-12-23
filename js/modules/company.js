@@ -89,9 +89,19 @@
   document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); F.act.coSwitch(); } if (e.key === 'F1' && !e.ctrlKey) { e.preventDefault(); F.go('guide'); } });
   F.MENU.forEach(g => { if (g.g === 'System' && !g.items.some(x => x[0] === 'companies')) g.items.unshift(['companies', 'Companies']); });
 
+  /* ---------- sign out (v3.34.3) ----------
+     cloud: the Google account is signed out. "This computer": the start screen opens again — before, it only reloaded into the same books.
+     The books stay on this computer; "This computer only" opens them again. */
+  F.act.signOut = async () => { try { sessionStorage.removeItem('cordo_unlocked'); } catch (e) { }
+    if (F.mode === 'cloud') { try { await firebase.auth().signOut(); } catch (e) { console.warn(e); } } else localStorage.removeItem('ferp_mode');
+    location.reload(); };
+  /* the last company of each data location, so changing location never opens the wrong one */
+  try { const k = localStorage.getItem('ferp_fid_' + F.mode); if (F.mode && k) localStorage.setItem('ferp_fid', k); } catch (e) { }
+  { const of1 = F.openFactory; F.openFactory = async fid => { const r = await of1(fid); try { localStorage.setItem('ferp_fid_' + F.mode, fid); } catch (e) { } return r; }; }
+
   /* ---------- desktop app bridge ---------- */
   F.CMD = {
-    newCompany: () => F.act.coNew(), switchCompany: () => F.act.coSwitch(), companies: () => F.go('companies'),
+    newCompany: () => F.act.coNew(), signOut: () => F.act.signOut(), switchCompany: () => F.act.coSwitch(), companies: () => F.go('companies'),
     invoice: () => { F.go('invoices'); setTimeout(() => F.act.invNew(), 60); }, receipt: () => { F.go('receipts'); setTimeout(() => F.act.rcNew(), 60); },
     bill: () => { F.go('bills'); setTimeout(() => F.act.billNew(), 60); }, payment: () => { F.go('payments'); setTimeout(() => F.act.payNew(), 60); },
     voucher: () => { F.go('vouchers'); setTimeout(() => F.act.vNew('payment'), 60); }, journal: () => { F.go('journal'); setTimeout(() => F.act.mjNew(), 60); },
