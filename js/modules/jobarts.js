@@ -28,17 +28,20 @@
   /* a readable name for each cost line: which material, which operation, which expense */
   const labelOf = (l, cat, logs) => { const je = l.je || {}, src = je.src || {};
     if (cat === 'Material') { const it = l.it && F.item(l.it); return it ? (it.code ? it.code + ' ' : '') + (it.name || '') : 'Materials'; }
-    if (String(src.id || '').startsWith('ABS-')) return 'Daily fixed costs (rent, power, salaries…)';
+    if (String(src.id || '').startsWith('ABS-')) return cat === 'Labour' ? 'Daily wages (from attendance)' : 'Daily fixed costs (rent, power, salaries…)';
     const lg = logs[src.id] || logs[je.id]; if (lg) { const o = F.get('mst_operations', lg.op) || {}; return 'Piece work · ' + (o.name || 'operation'); }
     const org = src.t === 'alloc' ? F.get('acc_journal', src.id) : je, n = String((org && org.narr) || je.narr || cat).split(' — ')[0].replace(/^Job cost allocation of /, '');
     return n.length > 48 ? n.slice(0, 46) + '…' : n; };
 
   /* pend: { jes: [journal records not saved yet], rels: [release records not saved yet], logs: [piece logs not saved yet] } */
+  F.convByWork = j => { const c = F.get('sys_settings', 'control') || {}; return !!(c.convWork && j && j.date >= (c.convFrom || '9999')); };
   F.jobArtWip = (jid, pend) => {
     pend = pend || {}; const j = F.job(jid); if (!j) return { arts: [], total: 0 };
     const A = {}; j.lines.forEach(l => { const it = F.item(l.item) || {}, k = F.key(l.item, l.variant), x = A[k] || (A[k] = { key: k, item: l.item, variant: l.variant || '', it, packs: 0, pairs: 0, Material: 0, Labour: 0, Overhead: 0, Adjustment: 0, rel: 0, relPairs: 0, det: DET0() }); x.packs += l.packs; x.pairs += l.packs * (it.pack || 1); });
     const arts = Object.values(A);
     const logByJe = {}, logRec = {}; F.live('prd_logs').concat(pend.logs || []).forEach(l => { if (l.job === jid) { logByJe[l.je] = F.key(l.item, l.variant); logRec[l.je] = l; } });
+    /* fixed costs and daily wages follow the WORK DONE so far, not the planned pairs (v3.32.0): an article not started yet carries none */
+    if (F.convByWork(j)) { F.live('prd_logs').concat(pend.logs || []).forEach(l => { if (l.job !== jid) return; const x = A[F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(jid, l.item) : '') || '')]; if (x) x.work = (x.work || 0) + (l.std != null ? l.std : (l.amount || 0)); }); arts.forEach(a => { a.work = a.work || 0; }); }
     const lines = F.ledger({ a: '1310', j: jid }).concat((pend.jes || []).flatMap(je => (je.lines || []).filter(l => l.a === '1310' && l.j === jid).map(l => Object.assign({ je }, l))));
     const shared = {};   // weight-key → cat → label → amount
     const add = (wk, cat, lab, amt) => { const s = shared[wk] || (shared[wk] = {}), c = s[cat] || (s[cat] = {}); c[lab] = (c[lab] || 0) + amt; };
@@ -79,7 +82,7 @@
     return { arts, total: F.sum(arts, a => a.wip), charged: F.sum(arts, a => a.charged), pools: Object.fromEntries(Object.entries(shared).map(([wk, cats]) => [wk, Object.fromEntries(Object.entries(cats).map(([c, labs]) => [c, F.sum(Object.values(labs), v => v)]))])), byArticle: pools };
   };
   /* how a shared pool is divided over articles: whole-job costs by pairs, a material by each article's BOM use of it */
-  const weightsOf = (wk, arts) => { if (wk === 'pairs') return arts.map(a => a.pairs); const mat = wk.slice(2); return arts.map(a => F.sum(((a.it || F.item(a.item) || {}).bom || []).filter(b => b.item === mat), b => b.mode === 'amt' ? (b.amt || 0) : b.qty * (1 + (b.waste || 0) / 100) * 1e5) * a.pairs); };
+  const weightsOf = (wk, arts) => { if (wk === 'pairs') return arts.some(a => a.work > 0) ? arts.map(a => a.work) : arts.map(a => a.pairs); const mat = wk.slice(2); return arts.map(a => F.sum(((a.it || F.item(a.item) || {}).bom || []).filter(b => b.item === mat), b => b.mode === 'amt' ? (b.amt || 0) : b.qty * (1 + (b.waste || 0) / 100) * 1e5) * a.pairs); };
   F.jobArtSplit = (amt, wk, arts) => splitS(amt, weightsOf(wk, arts)) || splitS(amt, arts.map(a => a.pairs)) || arts.map((a, i) => i === 0 ? amt : 0);
   const pending = t => ({ jes: t.ops.filter(o => o.col === 'acc_journal' && !o.del && !F.get('acc_journal', o.rec.id)).map(o => o.rec), rels: t.ops.filter(o => o.col === 'prd_releases' && !o.del && !F.get('prd_releases', o.rec.id)).map(o => o.rec), logs: t.ops.filter(o => o.col === 'prd_logs' && !o.del && !F.get('prd_logs', o.rec.id)).map(o => o.rec) });
 
@@ -93,7 +96,8 @@
     const lab = F.labourPerPair ? F.labourPerPair(a.item, (F.job(jid) || {}).date) : 0, LG = F.live('prd_logs').concat(pendLogs || []).filter(l => l.job === jid && F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(jid, l.item) : '') || '') === a.key);
     const done = F.sum(LG, l => l.std != null ? l.std : (l.amount || 0)), piece = Math.min(a.Labour, F.sum(LG, l => l.amount || 0)), other = a.Labour - piece;
     /* piece work follows the work done; other labour (daily salaries shared to the job) is shared by pairs, like materials */
-    const nonLab = (a.Material + a.Overhead + a.Adjustment + other) * p / Math.max(1, a.pairs);
+    const byWork = a.work != null && lab > 0 && done > 0, wk = byWork ? Math.min(1, (p * lab) / Math.max(done, p * lab)) : 0;
+    const nonLab = (a.Material + a.Adjustment + (byWork ? 0 : a.Overhead + other)) * p / Math.max(1, a.pairs) + (byWork ? (a.Overhead + other) * wk : 0);
     const labShare = lab > 0 && done > 0 ? piece * Math.min(1, (p * lab) / Math.max(done, p * lab)) : piece * p / Math.max(1, a.pairs);
     const v = Math.round(nonLab + labShare);
     return Math.max(0, Math.min(a.wip, v)); };
