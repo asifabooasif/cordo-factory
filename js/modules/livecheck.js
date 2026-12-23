@@ -30,7 +30,7 @@
   const dryRun = async (act, id, el) => {
     const keep = {}, stub = (k, v) => { keep[k] = F[k]; F[k] = v; };
     let cap = null, err = null; const dbc = F.db.commit;
-    stub('run', async (label, fn) => { const t = F.tx(); try { await fn(t); cap = t; } catch (e) { err = e; } return false; });
+    stub('run', async (label, fn) => { const t = F.tx(); try { await fn(t); (F.hooks.txEnd || []).forEach(h => h(t)); cap = t; } catch (e) { err = e; } return false; });
     stub('toast', (m, ty) => { if (ty === 'err' && !err) err = new Error(m); });
     ['modal', 'close', 'render', 'renderNav', 'print', 'printLabels'].forEach(k => stub(k, () => { }));
     stub('ask', () => true);

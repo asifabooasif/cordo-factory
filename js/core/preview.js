@@ -65,7 +65,7 @@
 
   F.run = async (label, fn, okMsg) => F.once(label, async () => {
     try {
-      const t = F.tx(); const out = await fn(t);
+      const t = F.tx(); const out = await fn(t); (F.hooks.txEnd || []).forEach(h => h(t));
       const posts = t.ops.some(o => (o.col === 'acc_journal' || o.col === 'inv_moves') && !o.del);
       if (posts && F.previewOn() && !F.S._noPreview) { if (!(await show(t))) { F.toast('Nothing was saved — you can keep editing'); return false; } }
       await t.commit(); if (okMsg !== false) F.toast(okMsg || 'Saved', 'ok'); return out || true;

@@ -37,21 +37,43 @@
     return bad; };
 
   F.hooks = F.hooks || {}; F.hooks.guard = F.hooks.guard || [];
-  /* 3. Materials before finished pairs (v3.29.16): finished pairs of an article can't be entered until the BOM materials for those
-        pairs are issued to the job for that article (on or before the production date). Half-made parts are not blocked. */
+  /* 3. Finished pairs need issued materials (v3.33.1) — counted for the JOB AS A WHOLE: any article may use what was issued to the job.
+        Entry goes on until the job's issued quantity of a material is used up by finished pairs (on that day and every later day);
+        only then it is blocked. Half-made parts are not blocked. */
+  const artsOf = j => [...new Set((j.lines || []).map(l => l.item))].map(item => { const it = F.item(item) || {}, L = (j.lines || []).filter(l => l.item === item), cols = [...new Set(L.map(l => l.variant || ''))], plan = F.sum(L, l => (l.packs || 0) * (it.pack || 1)), per = {}; if (!plan) return null;
+    (F.bomNeed(L.map(l => ({ item, variant: l.variant || '', packs: l.packs || 0 }))) || []).forEach(n => { const x = per[n.item] || (per[n.item] = { q: 0, amt: 0 }); if (n.allow) x.amt += (n.amt || 0) / plan; else x.q += (n.qty || 0) / plan; }); return { item, it, cols, plan, per }; }).filter(Boolean);
+  /* new work in this save: new lines, and the extra pairs of a line that is changed to more */
+  const freshOf = ops => (ops || []).filter(o => o.col === 'prd_logs' && o.rec && !o.del && !dead(o.rec) && o.rec.job && o.rec.item).map(o => { const r = o.rec, was = F.get('prd_logs', r.id); if (!was || dead(was)) return r; const same = was.job === r.job && was.item === r.item && (was.variant || '') === (r.variant || '') && was.op === r.op && was.date <= r.date; if (!same) return was.job === r.job && was.item === r.item && (was.variant || '') === (r.variant || '') && was.op === r.op ? null : r; const more = (r.pairs || 0) - (was.pairs || 0); return more > 0 ? Object.assign({}, r, { pairs: more }) : null; }).filter(Boolean);
   F.matCoverCheck = ops => { const bad = []; if (F.setting && F.setting('matBeforeProd') === false) return bad;
-    const fresh = (ops || []).filter(o => o.col === 'prd_logs' && o.rec && !o.del && !dead(o.rec) && !F.get('prd_logs', o.rec.id)).map(o => o.rec); if (!fresh.length || !F.jobMatState) return bad;
-    const by = {}; fresh.forEach(l => { if (!l.job || !l.item) return; const k = l.job + '|' + l.item; (by[k] = by[k] || []).push(l); });
-    Object.entries(by).forEach(([k, logs]) => { const [jid, item] = k.split('|'), j = F.job(jid), it = F.item(item) || {}; if (!j || !(it.bom || []).length) return;
-      const cols = [...new Set((j.lines || []).filter(l => l.item === item).map(l => l.variant || ''))], plan = F.sum((j.lines || []).filter(l => l.item === item), l => (l.packs || 0) * (it.pack || 1)); if (!plan) return;
-      const fin = ex => F.sum(cols, v => F.jobFinishedPairs(j, item, v, ex) || 0), f0 = fin(), f1 = fin(logs); if (!(f1 > f0)) return;
-      const date = logs.map(l => l.date).sort().pop(), S = F.jobMatState(jid, date), agg = {};
-      cols.forEach(v => S.detail(F.key(item, v)).forEach(d => { if (d.misc) return; const x = agg[d.item] || (agg[d.item] = { need: 0, iss: 0, allow: !!d.allow, needAmt: 0, issV: 0 }); x.need += d.need || 0; x.iss += d.iss || 0; x.needAmt += d.needAmt || 0; x.issV += d.issV || 0; }));
-      const short = Object.entries(agg).map(([m, x]) => { const mi = F.item(m) || {};
-          if (x.allow) { const req = x.needAmt / plan * f1; return x.issV + Math.max(100, req * 0.005) < req ? `${mi.name || mi.code} Rs ${F.m(Math.round(req))} needed, Rs ${F.m(Math.round(x.issV))} issued` : null; }
-          const req = x.need / plan * f1; return x.iss + Math.max(0.001, req * 0.005) < req ? `${mi.name || mi.code} ${F.qf(Math.round(req * 1000) / 1000)} needed, ${F.qf(Math.round(x.iss * 1000) / 1000)} issued` : null; }).filter(Boolean);
-      if (short.length) bad.push(`${it.code || it.name}: materials are not issued for ${f1} finished pairs in ${j.no} — ${short.slice(0, 4).join('; ')}${short.length > 4 ? '; and ' + (short.length - 4) + ' more' : ''}. Issue the materials to ${j.no} for this article first (dated on or before ${fd(date)}), then enter the finished pairs.`); });
+    const fresh = freshOf(ops); if (!fresh.length) return bad; const q3 = v => Math.round(v * 1000) / 1000;
+    [...new Set(fresh.map(l => l.job))].forEach(jid => { const j = F.job(jid); if (!j) return; const nw = fresh.filter(l => l.job === jid), arts = artsOf(j), from = nw.map(l => l.date).sort()[0];
+      const pi = (ops || []).filter(o => o.col === 'prd_issues' && o.rec && !o.del && o.rec.job === jid).map(o => o.rec), pid = new Set(pi.map(i => i.id)), iss = F.rows('prd_issues').filter(i => i.job === jid && !pid.has(i.id)).concat(pi).filter(i => !dead(i));
+      const days = [...new Set(nw.map(l => l.date).concat(F.live('prd_logs').filter(l => l.job === jid).map(l => l.date), iss.map(i => i.date)))].filter(d => d >= from).sort(), hit = {};
+      days.forEach(d => { const ex = nw.filter(l => l.date <= d); if (!ex.length) return; const use0 = {}, use1 = {}, sup = {}, add = (o, m, k, v) => { (o[m] = o[m] || { q: 0, amt: 0 })[k] += v; };
+        arts.forEach(a => { const touched = ex.some(l => l.item === a.item), f0 = F.sum(a.cols, v => F.jobFinishedPairs(j, a.item, v, null, d) || 0), f1 = touched ? F.sum(a.cols, v => F.jobFinishedPairs(j, a.item, v, ex, d) || 0) : f0; Object.entries(a.per).forEach(([m, x]) => { ['q', 'amt'].forEach(k => { if (x[k]) { add(use0, m, k, x[k] * f0); add(use1, m, k, x[k] * f1); } }); }); a['n' + d] = f1 - f0; });
+        iss.filter(i => i.date <= d).forEach(i => (i.lines || []).forEach(l => { const s = i.kind === 'return' ? -1 : 1; if (l.allow) add(sup, l.item, 'amt', s * (l.value || 0)); else add(sup, l.item, 'q', s * (l.qty || 0)); }));
+        Object.entries(use1).forEach(([m, u]) => { const b = use0[m] || { q: 0, amt: 0 }, g = sup[m] || { q: 0, amt: 0 }; ['q', 'amt'].forEach(k => { if (hit[m] || !(u[k] > b[k] + 1e-9)) return; const tol = k === 'q' ? Math.max(0.001, u[k] * 0.005) : Math.max(100, u[k] * 0.005), whole = k === 'q' && F.isWholeUnit(m);
+            if (u[k] > g[k] + (whole ? 1e-6 : tol)) hit[m] = { m, k, d, got: g[k], used: b[k], add: u[k] - b[k] }; }); }); });
+      const H = Object.values(hit); if (!H.length) return; const made = arts.filter(a => nw.some(l => l.item === a.item));
+      /* how many pairs of one article can still be entered */
+      let can = ''; if (made.length === 1) { const a = made[0], n = Math.min(...H.map(h => Math.floor(Math.max(0, h.got - h.used) / (a.per[h.m] || {})[h.k] + 1e-6))); if (isFinite(n)) can = n > 0 ? ` You can enter ${n} finished pairs of ${a.it.code || a.it.name} now.` : ''; }
+      const f = (h, v) => h.k === 'amt' ? 'Rs ' + F.m(Math.round(v)) : F.qf(q3(v)), nm = m => (F.item(m) || {}).name || (F.item(m) || {}).code;
+      bad.push(`${j.no}: the issued materials are finished — ${H.slice(0, 4).map(h => `${nm(h.m)}: ${f(h, h.got)} issued up to ${fd(h.d)}, ${f(h, h.used)} already used, ${f(h, Math.max(0, h.got - h.used))} left, ${f(h, h.add)} needed`).join('; ')}${H.length > 4 ? '; and ' + (H.length - 4) + ' more' : ''}.${can} Issue more to ${j.no} (dated on or before ${fd(H[0].d)}), then enter the rest.`); });
     return bad; };
+  F.isWholeUnit = m => /^(pr|prs|pair|pairs|pc|pcs|piece|pieces|nos|no|each|set|sets|unit|units)$/i.test(String((F.item(m) || {}).unit || '').trim());
+
+  /* the materials follow the work: an article (colour) that made more pairs than the materials charged to it takes them from the
+     articles of the same job that have not used theirs — cost only, inside the job; no stock moves, job total unchanged */
+  F.followUse = (jid, extra) => { const j = F.job(jid); if (!j || !F.jobMatState || j.status !== 'open') return []; const ex = extra || [], T = ex.length ? ex.map(l => l.date).sort().pop() : F.today(), S1 = F.jobMatState(jid), S0 = T < F.today() ? F.jobMatState(jid, T) : S1, pool = {};
+    artsOf(j).forEach(a => a.cols.forEach(v => { const key = F.key(a.item, v), pairs = F.sum((j.lines || []).filter(l => l.item === a.item && (l.variant || '') === v), l => (l.packs || 0) * (a.it.pack || 1)); if (!pairs) return; const fin = Math.min(pairs, F.jobFinishedPairs(j, a.item, v, ex) || 0), at = {}; S0.detail(key).forEach(d => { at[d.item] = d; });
+      S1.detail(key).forEach(d => { if (d.misc || d.allow) return; let used = d.need / pairs * fin; if (d.whole) used = Math.ceil(used - 1e-6); const df = d.iss - used, p = pool[d.item] || (pool[d.item] = { need: [], have: [] }); if (df < -(d.whole ? 0.5 : Math.max(0.001, used * 0.005))) p.need.push({ key, q: -df }); else if (df > 1e-6) { const s = Math.min(df, d.iss > 0 ? Math.max(0, (at[d.item] || d).iss - used) : 0); if (s > 1e-6) p.have.push({ key, q: d.whole ? Math.floor(s + 1e-6) : s, c: d.issV / d.iss }); } }); }));
+    const out = []; Object.entries(pool).forEach(([m, p]) => { const w = F.isWholeUnit(m), k = w ? 1 : 1000, sn = F.sum(p.need, x => Math.round(x.q * k)), sh = F.sum(p.have, x => Math.floor(x.q * k + 1e-6)), mv = Math.min(sn, sh); if (!(mv > 0)) return;
+      const give = F.split(mv, p.have.map(x => Math.floor(x.q * k + 1e-6))), take = F.split(mv, p.need.map(x => Math.round(x.q * k))), gv = give.map((q, i) => Math.round(q / k * p.have[i].c)), tot = F.sum(gv, x => x); if (!(tot > 0)) return; const tv = F.split(tot, take);
+      out.push({ item: m, qty: mv / k, value: tot, from: p.have.map((x, i) => ({ key: x.key, q: give[i] / k, v: gv[i] })).filter(x => x.v > 0), to: p.need.map((x, i) => ({ key: x.key, q: take[i] / k, v: tv[i] })).filter(x => x.v > 0) }); });
+    return out; };
+  F.txFollowUse = (t, jid, extra) => { const L = F.followUse(jid, extra); if (!L.length) return null; const jl = [], no = t.no('JV'), ex = extra || []; L.forEach(r => { r.from.forEach(x => jl.push({ a: '1310', cr: x.v, j: jid, ja: x.key, it: r.item, memo: 'Material' })); r.to.forEach(x => jl.push({ a: '1310', dr: x.v, j: jid, ja: x.key, it: r.item, memo: 'Material' })); });
+    t.post({ date: ex.length ? ex.map(l => l.date).sort().pop() : F.today(), narr: F.job(jid).no + ' — materials charged to the articles that used them', src: { t: 'jobmove', id: F.uid(), no }, lines: jl }); return no; };
+  F.hooks.txEnd = F.hooks.txEnd || []; F.hooks.txEnd.push(t => { const fr = freshOf(t.ops); [...new Set(fr.map(l => l.job))].forEach(jid => { if (F.matCoverCheck(t.ops).length) return; F.txFollowUse(t, jid, fr.filter(l => l.job === jid)); }); });
 
   F.hooks.guard.push(async ops => { if (F.S._secSkip) return; if (F.controlGate) return F.controlGate(ops);   /* Control Centre decides: off / warn / owner / block */ const b = F.jobDateCheck(ops).concat(F.stockDateCheck(ops)).concat(F.matCoverCheck(ops)); if (b.length) throw new Error(b[0] + (b.length > 1 ? ` (and ${b.length - 1} more)` : '')); });
 })(window.F);
