@@ -24,7 +24,7 @@
 
   /* ---------------- dry run of the real save ---------------- */
   /* a real click that lands while a dry run is in progress waits for it to finish, then runs normally */
-  let dryP = Promise.resolve();
+  let dryP = Promise.resolve(), stopL = [];
   document.addEventListener('click', ev => { if (!F.S._dryRun) return; const el = ev.target.closest('[data-act],[data-on],[data-pv]'); if (!el) return; ev.stopImmediatePropagation(); ev.preventDefault(); dryP.then(() => setTimeout(() => el.click(), 0)); }, true);
   F.dryRun = (act, id, el) => (dryP = dryRun(act, id, el));
   const dryRun = async (act, id, el) => {
@@ -102,6 +102,7 @@
     const pid = findParty(t);
     let h = `<div class="liph"><b>🔎 Live check</b><small class="muted">${esc(title)}</small><button class="x" data-lip="0" title="Hide">✕</button></div><div class="lipb">`;
     if (err && !t) h += `<div class="note sm" style="background:var(--s2)">✏️ <b>Not ready yet:</b> ${esc(err.message || String(err))}</div>`;
+    else if (t && F.controlCheck && (() => { try { stopL = F.controlCheck(t.ops).filter(x => x[0] === 'block' || (x[0] === 'owner' && !(F.isOwner && F.isOwner()))); } catch (e) { stopL = []; } return stopL.length; })()) h += `<div class="note e sm">⛔ <b>This can't be saved:</b><br>${stopL.map(x => esc(x[1])).join('<br>')}</div>`;
     else if (t) { const posts = t.ops.some(o => !o.del && (o.col === 'acc_journal' || o.col === 'inv_moves')); h += `<div class="note g sm">✓ <b>Ready to save.</b> ${posts ? 'This is exactly what will be posted.' : 'No accounting entries — the document is only recorded.'}</div>`; }
     if (pid) h += partyCard(pid, t ? partyAfter(t, pid) : null);
     if (t) { h += summary(t, SAVE[act]); try { h += `<div class="lipv">${sections(F.buildPreview(t))}</div>`; } catch (x) { } }
