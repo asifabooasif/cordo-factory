@@ -37,8 +37,10 @@
   F.absorbedHeads = () => { const s = F.settings(); if (!s.absorbDaily) return []; return [...new Set(T().filter(absorbs).map(r => r.acc).concat(s.absorbSalaries ? ['5135', '5270'] : []).concat(s.absorbDep !== false ? ['5260'] : []))]; };
   /* charge every working day still missing up to a date (used before releases, completion and daily production) */
   F.txAbsorbUpTo = (t, date) => { const s = F.settings(); if (!s.absorbDaily) return 0; const open = F.rows('prd_jobs').filter(j => j.status === 'open'); if (!open.length) return 0;
+    /* before a cost leaves the job, days shared on old figures (production or attendance typed late) are shared again */
+    if ((F.get('sys_settings', 'control') || {}).wageDaily) F.absorbStale().filter(x => x.a.date <= date && !t.ops.some(o => o.col === 'prd_absorb' && (o.rec || {}).id === x.a.date)).forEach(x => F.txAbsorbRedo(t, x.a.date));
     const pend = new Set(t.ops.filter(o => o.col === 'prd_absorb').map(o => o.rec.id)), od = F.setting('openingDate') || ''; let start = open.reduce((a, j) => j.date < a ? j.date : a, date), n = 0; if (od > start) start = od;
-    for (let d = start; d <= date; d = F.addDays(d, 1)) { if (done(d) || pend.has(d) || F.locked(d) || (F.dayWeight && !F.dayWeight(d)) || !F.dailyFixedRate(d.slice(0, 7))) continue; if (F.txAbsorbDay(t, d) != null) n++; } return n; };
+    for (let d = start; d <= date; d = F.addDays(d, 1)) { if (done(d) || pend.has(d) || F.locked(d) || (F.dayWeight && !F.dayWeight(d) && !F.dayWages(d).total) || !(F.dailyFixedRate(d.slice(0, 7)) || F.dayWages(d).total)) continue; if (F.txAbsorbDay(t, d) != null) n++; } return n; };
   /* jobs active on a date, still open now, with their size */
   /* jobs open on a day (a re-opened job is not charged for the days it was closed) */
   const activeOn = d => F.rows('prd_jobs').filter(j => j.status === 'open' && j.date <= d && !(j.endDate && d > j.endDate) && !(j.closed || []).some(x => d > (x.c || x[0]) && d < (x.r || x[1])));
@@ -60,8 +62,19 @@
     const N = +c.normalPairs || 0; if (!N) return 1; let n = 0; const seen = new Set();
     L.forEach(l => { const k = l.job + '|' + l.item + '|' + (l.variant || ''); if (seen.has(k)) return; seen.add(k); const j = F.job(l.job); if (!j) return; try { n += Math.max(0, F.jobFinishedPairs(j, l.item, l.variant || '', null, d) - F.jobFinishedPairs(j, l.item, l.variant || '', null, F.addDays(d, -1))); } catch (e) { } });
     return Math.min(1, n / N); };
+  /* ---------- daily wages, every day (v3.32.0) ----------
+     The wages of day-paid production staff go to the jobs on the day they work (from attendance), together with that day's fixed cost —
+     Dr 5130 / Cr 2205 accrued and Dr 1310 / Cr 5291 — not on Saturday when they are paid. The pay run then clears 2205 (see dailycost.js). */
+  const wageOn = d => { const c = F.get('sys_settings', 'control') || {}; return !!(c.wageDaily && d >= (c.wageFrom || '9999')); };
+  F.dayWages = d => { const out = {}; if (!wageOn(d)) return { emp: out, total: 0 }; const paid = {}, liveRun = r => !['cancelled', 'draft'].includes(r.status);
+    F.rows('pay_runs').filter(r => liveRun(r) && r.kind !== 'monthly' && r.from <= d && r.to >= d).forEach(r => (r.lines || []).forEach(l => { if (l.accr && l.accr[d]) out[l.emp] = Object.assign({ paid: 1 }, l.accr[d]); else if (Array.isArray(l.dates) && l.dates.length ? l.dates.includes(d) : (l.days || 0) > 0) paid[l.emp] = 1; }));
+    const att = ((F.get('pay_attendance', d) || {}).rows) || {}, s = F.settings();
+    F.rows('mst_employees').forEach(e => { if (out[e.id] || paid[e.id] || !att[e.id]) return; const ty = F.payTypeOn(e, d); if (!['dailysal', 'daily'].includes(ty) || (e.target || 'direct') !== 'direct') return; const k = { P: 1, H: 0.5 }[att[e.id].s]; if (!k) return; const b = Math.round((F.rateOn(e, d) || 0) * k); if (!b) return;
+      const x = e.epf ? Math.round(b * ((s.epfCo || 0) + (s.etf || 0)) / 100) : 0; out[e.id] = { b, h: F.payAcc(e, 'basic', 'direct') }; if (x) { out[e.id].x = x; out[e.id].hx = F.payAcc(e, 'epf', 'direct'); } });
+    return { emp: out, total: F.sum(Object.values(out), v => v.b + (v.x || 0)) }; };
   const dayPlan = d => { const m = d.slice(0, 7), w = F.dayWeight ? F.dayWeight(d) : 1, amt = Math.round(F.dailyFixedRate(m) * w), js = activeOn(d), A = F.absorbWeights(d, js), part = F.absorbPart(d), chg = part < 1 ? Math.round(amt * part) : amt, parts = js.length ? F.split(chg, A.w) : [];
-    return { d, w, amt, chg, part, basis: A.basis, work: A.work, shares: js.map((j, i) => ({ job: j.id, amount: parts[i], pairs: j.pairs, wt: A.w[i] })).filter(x => x.amount > 0) }; };
+    const W = F.dayWages(d), wp = W.total && js.length ? F.split(Math.round(W.total * part), A.w) : [];
+    return { d, w, amt, chg, part, wages: W, basis: A.basis, work: A.work, shares: js.map((j, i) => Object.assign({ job: j.id, amount: parts[i] || 0, pairs: j.pairs, wt: A.w[i] }, wp[i] ? { wage: wp[i] } : {})).filter(x => x.amount > 0 || x.wage > 0) }; };
   const done = d => F.get('prd_absorb', d);
   F.absorbDayPlan = d => dayPlan(d); F.absorbDone = d => done(d);
 
@@ -114,16 +127,18 @@
   /* one entry per working day: the jobs get the day's share (Dr 1310 / Cr 5291) and the same share of each fixed cost is accrued
      (Dr rent, salaries, depreciation… / Cr 2310) so a weekly P&L already carries the fixed costs. At month end the accruals are
      cleared when the real costs are booked (F.txSettleFixed). */
-  F.txAbsorbDay = (t, d) => { const p = dayPlan(d); if (!p.amt || !p.w) return null; const total = F.sum(p.shares, x => x.amount); let je = null;
+  F.txAbsorbDay = (t, d) => { const p = dayPlan(d); if (!(p.amt || p.wages.total) || !(p.w || p.wages.total)) return null; const WT = F.sum(p.shares, x => x.wage || 0); const total = F.sum(p.shares, x => x.amount); let je = null;
     const full = p.part < 1 ? p.amt : total;   /* idle / slow day: the whole day is booked as cost, the jobs carry only their part */
-    if (total || full) { const L = p.shares.map(x => ({ a: '1310', dr: x.amount, j: x.job, memo: 'Overhead' })).concat(total ? [{ a: '5291', cr: total, memo: 'Daily fixed rate' }] : []);
+    if (total || full || p.wages.total) { const L = p.shares.map(x => ({ a: '1310', dr: x.amount, j: x.job, memo: 'Overhead' })).concat(total ? [{ a: '5291', cr: total, memo: 'Daily fixed rate' }] : []);
       if (F.setting('accrueDaily') !== false) { const H = F.fixedHeads(d.slice(0, 7)), ks = Object.keys(H).filter(k => H[k] > 0), parts = F.split(full, ks.map(k => H[k])); let acc = 0; ks.forEach((k, i) => { if (parts[i] && !F.headCleared(d.slice(0, 7), k) && !F.realBooked(d.slice(0, 7), k)) { L.push({ a: k, dr: parts[i], memo: 'Fixed cost accrued ' + d }); acc += parts[i]; } }); if (acc) L.push({ a: '2310', cr: acc, memo: 'Fixed costs accrued ' + d }); }
+      if (WT) { p.shares.forEach(x => { if (x.wage) L.push({ a: '1310', dr: x.wage, j: x.job, memo: 'Labour' }); }); L.push({ a: '5291', cr: WT, memo: 'Daily wages' }); }
+      if (p.wages.total) { Object.entries(p.wages.emp).forEach(([e, v]) => { L.push({ a: v.h, dr: v.b, e, memo: 'Wage of ' + d }); if (v.x) L.push({ a: v.hx, dr: v.x, e, memo: 'EPF/ETF of ' + d }); }); L.push({ a: '2205', cr: p.wages.total, memo: 'Wages of ' + d }); }
       if (L.length) je = t.post({ date: d, narr: total ? 'Daily fixed costs charged to jobs — ' + F.fd(d) : 'Daily fixed costs — ' + F.fd(d) + ' (idle day, not charged to jobs)', src: { t: 'alloc', id: 'ABS-' + d, no: 'ABS ' + d }, lines: L }); }
-    t.put('prd_absorb', { id: d, date: d, rate: p.amt, total, shares: p.shares, je: je ? je.id : '', basis: p.basis, work: p.work, ...(p.part < 1 ? { part: p.part } : {}) }); return total; };
+    t.put('prd_absorb', { id: d, date: d, rate: p.amt, total, shares: p.shares, je: je ? je.id : '', basis: p.basis, work: p.work, ...(p.part < 1 ? { part: p.part } : {}), ...(p.wages.total ? { wages: p.wages.emp, wtot: p.wages.total } : {}) }); return total + WT; };
   /* a day charged before its production was entered (or production changed later) — share it again on today's figures */
-  F.absorbStale = () => F.rows('prd_absorb').filter(a => a.je && !(F.locked && F.locked(a.date))).map(a => { if ((a.shares || []).some(y => y.amount && (F.job(y.job) || {}).status !== 'open')) return null;   /* a completed job shared that day — final, it can't be shared again without re-opening the job */
-    const p = dayPlan(a.date); if ((a.shares || []).length < 2 && p.shares.length < 2 && (p.part === 1 && a.part == null || a.total === F.sum(p.shares, x => x.amount))) return null; const now = {}, was = {}; p.shares.forEach(x => now[x.job] = x.amount); (a.shares || []).forEach(x => was[x.job] = x.amount);
-    const ks = new Set([...Object.keys(now), ...Object.keys(was)]), diff = [...ks].filter(k => Math.abs((now[k] || 0) - (was[k] || 0)) > 100); return diff.length && p.amt === a.rate ? { a, p, diff, now, was } : null; }).filter(Boolean);
+  F.absorbStale = () => F.rows('prd_absorb').filter(a => a.je && !(F.locked && F.locked(a.date))).map(a => { if ((a.shares || []).some(y => (y.amount || y.wage) && (F.job(y.job) || {}).status !== 'open')) return null;   /* a completed job shared that day — final, it can't be shared again without re-opening the job */
+    const p = dayPlan(a.date); if ((a.shares || []).length < 2 && p.shares.length < 2 && (p.part === 1 && a.part == null || a.total === F.sum(p.shares, x => x.amount)) && (a.wtot || 0) === p.wages.total) return null; const now = {}, was = {}; p.shares.forEach(x => now[x.job] = x.amount + (x.wage || 0)); (a.shares || []).forEach(x => was[x.job] = x.amount + (x.wage || 0));
+    const ks = new Set([...Object.keys(now), ...Object.keys(was)]), diff = [...ks].filter(k => Math.abs((now[k] || 0) - (was[k] || 0)) > 100); return (diff.length || (a.wtot || 0) !== p.wages.total) && p.amt === a.rate ? { a, p, diff, now, was } : null; }).filter(Boolean);
   F.txAbsorbRedo = (t, d) => { const a = F.get('prd_absorb', d); if (!a) return F.txAbsorbDay(t, d); if (a.je) t.voidJe(a.je); return F.txAbsorbDay(t, d); };
   /* month end: take the daily accruals back out of each account (the real rent, salary, depreciation are booked by their own screens) */
   /* accrual per cost account and month: accrued by the daily entries minus what has been cleared */
