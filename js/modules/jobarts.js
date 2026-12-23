@@ -197,7 +197,7 @@
           legacy['§' + jeId] = { x, sgn }; }); }
       Object.keys(legacy).filter(k => k[0] === '§').forEach(k => { const { x } = legacy[k]; Object.entries(x).forEach(([i, ms]) => Object.entries(ms).forEach(([m, v]) => { val[i][m] = (val[i][m] || 0) + v; })); });
       const isLegacy = l => l.je && legacy['§' + l.je.id] && l.ja && !l.it && idx[l.ja] != null;
-      LED.forEach(l => { if (l.memo !== 'Material') return; if (isLegacy(l)) return; const src = (l.je && l.je.src) || {}; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
+      LED.forEach(l => { if (l.memo !== 'Material') return; if (isLegacy(l)) return; if (rootSrc(l.je).t === 'recost') return;   /* price correction only — no quantity */ const src = (l.je && l.je.src) || {}; const amt = (l.dr || 0) - (l.cr || 0); if (!amt) return; const i = l.ja != null ? idx[l.ja] : null;
         if (src.t === 'misc' || rootT(l.je) === 'misc') { if (i != null) mv[i] += amt; else mvShared += amt; return; }   /* small materials (glue, thread…) charged at the misc rate — per article too */
         if (l.it) { const rs = rootSrc(l.je), sid = ['issue', 'mreturn'].includes(rs.t) ? rs.id : null;
           if (i != null) { val[i][l.it] = (val[i][l.it] || 0) + amt; if (sid) addQ(i, l.it, amt, sid); } else F.jobArtSplit(amt, 'm:' + l.it, arts).forEach((p, q) => { if (p) { val[q][l.it] = (val[q][l.it] || 0) + p; if (sid) addQ(q, l.it, p, sid); } }); }
