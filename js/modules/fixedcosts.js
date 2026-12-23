@@ -113,7 +113,8 @@
       je = t.post({ date: d, narr: 'Daily fixed costs charged to jobs — ' + F.fd(d), src: { t: 'alloc', id: 'ABS-' + d, no: 'ABS ' + d }, lines: L }); }
     t.put('prd_absorb', { id: d, date: d, rate: p.amt, total, shares: p.shares, je: je ? je.id : '', basis: p.basis, work: p.work }); return total; };
   /* a day charged before its production was entered (or production changed later) — share it again on today's figures */
-  F.absorbStale = () => F.rows('prd_absorb').filter(a => a.je && !(F.locked && F.locked(a.date))).map(a => { const p = dayPlan(a.date); if ((a.shares || []).length < 2 && p.shares.length < 2) return null; const now = {}, was = {}; p.shares.forEach(x => now[x.job] = x.amount); (a.shares || []).forEach(x => was[x.job] = x.amount);
+  F.absorbStale = () => F.rows('prd_absorb').filter(a => a.je && !(F.locked && F.locked(a.date))).map(a => { if ((a.shares || []).some(y => y.amount && (F.job(y.job) || {}).status !== 'open')) return null;   /* a completed job shared that day — final, it can't be shared again without re-opening the job */
+    const p = dayPlan(a.date); if ((a.shares || []).length < 2 && p.shares.length < 2) return null; const now = {}, was = {}; p.shares.forEach(x => now[x.job] = x.amount); (a.shares || []).forEach(x => was[x.job] = x.amount);
     const ks = new Set([...Object.keys(now), ...Object.keys(was)]), diff = [...ks].filter(k => Math.abs((now[k] || 0) - (was[k] || 0)) > 100); return diff.length && p.amt === a.rate ? { a, p, diff, now, was } : null; }).filter(Boolean);
   F.txAbsorbRedo = (t, d) => { const a = F.get('prd_absorb', d); if (!a) return F.txAbsorbDay(t, d); if (a.je) t.voidJe(a.je); return F.txAbsorbDay(t, d); };
   /* month end: take the daily accruals back out of each account (the real rent, salary, depreciation are booked by their own screens) */
