@@ -32,6 +32,7 @@
       { k: 'billDup', y: 'mode', t: 'Same supplier invoice number entered twice', def: 'block', rec: 'block', h: 'Stops paying the same bill twice. "0001", "001" and "1" count as the same number.' }]],
     ['stock', '📦', 'Stock & purchases', [
       { k: 'negStock', y: 'mode', t: 'Stock would go below zero on a past date', def: 'block', rec: 'block', h: 'Taking out more than the total stock today is always refused.' },
+      { k: 'locNeg', y: 'mode', t: 'Taking out more than there is in that store location', def: 'warn', rec: 'warn', h: 'Only when you use more than one store location.' },
       { k: 'poOver', y: 'mode', t: 'Receiving more than the purchase order', def: 'off', rec: 'owner' },
       { k: 'poOverPct', y: 'num', t: '… allowed extra %', def: 5, min: 0, max: 100 },
       { k: 'priceDiff', y: 'mode', t: 'Buying price far from the average cost', def: 'off', rec: 'warn' },
@@ -75,6 +76,9 @@
       { k: 'noNegCash', d: 'security', y: 'bool', t: 'Warn when cash in hand would go below zero', def: true, rec: true },
       { k: 'credit.mode', d: 'main', y: 'sel', t: 'Customer over the credit limit', o: [['off', 'Off'], ['warn', 'Warn'], ['block', 'Block']], def: 'warn', rec: 'warn' },
       { k: 'credit.overdue', d: 'main', y: 'num', t: '… also when overdue more than … days (0 = off)', def: 0, min: 0, max: 3650 },
+      { k: 'lateRate', y: 'num', t: 'Interest on late payments, % a year (0 = not used)', def: 0, min: 0, max: 100, h: 'Used by Report Center → Interest on late payments. Nothing is charged by itself.' },
+      { k: 'lateGrace', y: 'num', t: '… only when more than … days late', def: 0, min: 0, max: 365 },
+      { k: 'budgetOver', y: 'mode', t: 'Spending more than the month\'s budget', def: 'off', rec: 'warn', h: 'Checks vouchers, bills and journals against Accounting → Budgets. An account without a budget is never stopped.' },
       { k: 'pettyFloat', d: 'main', y: 'money', t: 'Petty cash float', def: 0 },
       { k: 'vatOn', d: 'main', y: 'bool', t: 'VAT registered', def: false },
       { k: 'vatRate', d: 'main', y: 'num', t: 'VAT rate %', def: 18, min: 0, max: 100 },
