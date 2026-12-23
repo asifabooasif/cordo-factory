@@ -378,3 +378,5 @@ table.jis tfoot th{background:var(--s2);font-size:14px}
 .ctl-t small{display:block;opacity:.75;margin-top:3px;line-height:1.4}.ctl-t b+small.muted{display:inline;margin-left:6px}.ctl-f select,.ctl-f input{width:100%}
 .ctscr{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}.ctscr label{display:block;padding:4px 0}
 @media(max-width:760px){.ctwrap{grid-template-columns:minmax(0,1fr)}.ctnav{position:static;flex-direction:row;overflow-x:auto}.ctnav button{white-space:nowrap}.ctrow{grid-template-columns:minmax(0,1fr);gap:8px}}
+
+.toast{white-space:pre-line}
