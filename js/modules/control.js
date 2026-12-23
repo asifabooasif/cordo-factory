@@ -53,6 +53,8 @@
       { k: 'absorbDep', d: 'main', y: 'bool', t: 'Include factory depreciation', def: true },
       { k: 'idleDay', y: 'sel', t: 'A working day with no production entered', o: [['jobs', 'Charge the day to the open jobs'], ['expense', 'Keep it as an expense, not in the jobs']], def: 'jobs', rec: 'expense', from: 1, h: 'The accounting rule for stock (LKAS 2) keeps idle-day cost out of the job cost. If production is typed later, the Brain offers to share that day again.' },
       { k: 'normalPairs', y: 'num', t: 'Normal finished pairs per day (0 = not used)', def: 0, min: 0, max: 100000, from: 1, h: 'On a slow day the jobs get only pairs finished ÷ normal pairs of the fixed cost; the rest stays an expense.' },
+      { k: 'recost', y: 'bool', t: 'Brain offers to correct material costs after a purchase is typed late', def: true, rec: true },
+      { k: 'bGrade', y: 'num', t: 'Second-quality pairs are worth … % of the normal price', def: 50, min: 0, max: 100 },
       { k: 'autoWageAlloc', d: 'main', y: 'bool', t: 'Charge production wages to jobs automatically', def: true, rec: true },
       { k: 'defaultMarkup', d: 'main', y: 'num', t: 'Default profit % on cost', def: 25, min: 0, max: 1000 }], [['recurring', 'Fixed & recurring costs']]],
     ['payroll', '👷', 'Payroll', [
@@ -102,7 +104,7 @@
     ['Stock is valued at average cost', 'Changing the method after entries exist would make old costs meaningless.'],
     ['Customer, supplier, employee and job names on control accounts', 'This is what keeps every balance equal to its account.']];
   /* Brain hints that may be hidden (money and stock errors can't be) */
-  const MUTE = [['nophone', 'Customers without a phone number'], ['num-ord', 'Documents numbered out of date order'], ['num-gap', 'Missing numbers'], ['su-near', 'Same amount on nearby days'], ['su-off', 'Entries dated on a day off'], ['su-ovr', 'Entries saved after a warning'], ['dt-noproc', 'Categories without operations'], ['dt-pdconf', 'Production days not confirmed'], ['py-inst', 'Advances without an instalment'], ['pb-ready', 'Finished pairs waiting to go to stock'], ['pb-wait', 'Half-made pairs waiting'], ['ct-wage', 'Pay below the minimum wage']];
+  const MUTE = [['nophone', 'Customers without a phone number'], ['num-ord', 'Documents numbered out of date order'], ['num-gap', 'Missing numbers'], ['su-near', 'Same amount on nearby days'], ['su-off', 'Entries dated on a day off'], ['su-ovr', 'Entries saved after a warning'], ['dt-noproc', 'Categories without operations'], ['dt-pdconf', 'Production days not confirmed'], ['py-inst', 'Advances without an instalment'], ['pb-ready', 'Finished pairs waiting to go to stock'], ['pb-wait', 'Half-made pairs waiting'], ['ct-wage', 'Pay below the minimum wage'], ['ct-out', 'Outside work not back yet']];
 
   /* ---------------- reading ---------------- */
   const raw = d => F.get('sys_settings', d) || { id: d };
