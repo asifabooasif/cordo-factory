@@ -380,3 +380,6 @@ table.jis tfoot th{background:var(--s2);font-size:14px}
 @media(max-width:760px){.ctwrap{grid-template-columns:minmax(0,1fr)}.ctnav{position:static;flex-direction:row;overflow-x:auto}.ctnav button{white-space:nowrap}.ctrow{grid-template-columns:minmax(0,1fr);gap:8px}}
 
 .toast{white-space:pre-line}
+
+.xbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
+.xbar select,.xbar input{width:auto}
