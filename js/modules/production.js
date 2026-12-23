@@ -57,8 +57,11 @@
   const readReview = p => (F.S['_need_' + p] || []).map((n, i) => ({ item: n.item, variant: n.variant, qty: F.q3(parseFloat(F.$$('.' + p + '_q').find(x => +x.dataset.i === i).value) || 0), on: F.$$('.' + p + '_on').find(x => +x.dataset.i === i).checked })).filter(x => x.on && x.qty > 0);
   F.act.jobCreateNoIssue = () => { F.S._job.issue = false; F.act.jobCreate(); };
   /* back-dated issue: is there enough stock ON THAT DAY (not only today)? asks once, before saving */
-  F.backIssueOk = (date, lines) => { if (!date || date >= F.today()) return true; const short = (lines || []).filter(l => !l.allow && l.qty > 0).map(l => ({ l, has: F.stock(l.item, l.variant, date).qty })).filter(x => x.has < x.l.qty - 1e-9);
-    return !short.length || F.ask('Back-dated issue on ' + F.fd(date) + ' — on that day there was not enough:\n' + short.map(x => '• ' + F.skuLabel(x.l.item, x.l.variant) + ': ' + F.qf(Math.max(0, x.has)) + ' in stock, ' + F.qf(x.l.qty) + ' to issue').join('\n') + '\n\nThe rest arrived later. Enter the purchase / GRN that came before this day first (or change its date), so the cost is right.\n\nIssue anyway dated ' + F.fd(date) + '?'); };
+  F.backIssueOk = (date, lines) => { if (!date || date > F.today() || F.S._dryRun) return true; const by = {}; (lines || []).filter(l => !l.allow && l.qty > 0).forEach(l => { const k = F.key(l.item, l.variant || ''); by[k] = (by[k] || 0) + l.qty; });
+    const short = Object.entries(by).map(([k, qty]) => { const [it, v] = k.split('|'), S = F.freeStock(it, v || ''); return { it, v: v || '', qty, S, free: S.free(date), on: S.on(date) }; }).filter(x => x.free < x.qty - 1e-6); if (!short.length) return true;
+    const msg = 'Not enough free stock on ' + F.fd(date) + ':\n' + short.map(x => { const st = x.S.steps(date), hit = st.find(y => y.free >= x.qty - 1e-6), last = st[st.length - 1]; return '• ' + F.skuLabel(x.it, x.v) + ': ' + F.qf(F.q3(x.qty)) + ' to issue, ' + F.qf(x.free) + ' free' + (x.on > x.free ? ' (' + F.qf(x.on) + ' in the store, the rest is already used by later entries)' : '') + (hit ? ' — enough from ' + F.fd(hit.d) : last ? ' — ' + F.qf(last.free) + ' from ' + F.fd(last.d) : ' — not bought yet'); }).join('\n');
+    if (!F.ctl || F.ctl('negStock') === 'block') { F.toast(msg + '\n\nUse a later date, or "Issue each material on the day it is free".', 'err'); return false; }
+    return F.ask(msg + '\n\nIssue anyway dated ' + F.fd(date) + '?'); };
   F.act.jobCreate = () => { if (F.S._job && F.S._job.issue && !F.backIssueOk(F.S._job.date, readReview('jr'))) return; return jobCreate0(); };
   const jobCreate0 = () => F.run('job', t => {
     const j = F.S._job, id = F.uid(), no = t.no('JOB');
@@ -138,7 +141,7 @@
     const j = F.job(id), iss = issued(id), need = F.bomNeed(j.lines).map(n => Object.assign(n, { qty: Math.max(0, F.q3(n.qty - ((iss[F.key(n.item, n.variant)] || {}).qty || 0))) })).filter(n => n.qty > 0);
     F.modal('Materials for ' + j.no, `<div class="row3">${F.fld('Date', F.inp('is_d', today(), { type: 'date' }))}${F.fld('Type', F.sel('is_k', [['issue', 'Issue to job'], ['return', 'Return unused to stock']], 'issue'))}${F.fld('Note', F.inp('is_n', ''))}</div>
       <div class="pbar"><button class="btn sm" data-act="issBom" data-id="${id}">Fill remaining BOM quantities (${need.length})</button></div>`
-      + F.grid('is', [{ k: 'sku', h: 'Material', t: 'sku', items: () => F.skuItems(i => i.cat !== F.FG), w: '50%' }, { k: 'qty', h: 'Qty', t: 'num' }, { k: 'oh', h: 'In stock', t: 'calc', f: r => r.sku ? F.qf(F.stock(...skuOf(r.sku)).qty) : '' }, { k: 'iss', h: 'Issued to job', t: 'calc', f: r => r.sku ? F.qf((iss[r.sku] || {}).qty || 0) : '' }], [], {}),
+      + F.grid('is', [{ k: 'sku', h: 'Material', t: 'sku', items: () => F.skuItems(i => i.cat !== F.FG), w: '50%' }, { k: 'qty', h: 'Qty', t: 'num' }, { k: 'oh', h: 'Free on this date', t: 'calc', f: r => r.sku ? F.qf(F.freeOn && F.val('is_k') !== 'return' ? F.freeOn(...skuOf(r.sku), F.val('is_d') || today()) : F.stock(...skuOf(r.sku)).qty) : '' }, { k: 'iss', h: 'Issued to job', t: 'calc', f: r => r.sku ? F.qf((iss[r.sku] || {}).qty || 0) : '' }], [], {}),
       `<button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="issSave" data-id="${id}">Post</button>`, 'lg');
     F.S._issNeed = need;
   };
