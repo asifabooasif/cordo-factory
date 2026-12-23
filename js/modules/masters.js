@@ -196,6 +196,7 @@
   const hOn = (e, d, k) => { const V = F.payVersions(e); let v = V[0]; V.forEach(x => { if (!x.from || x.from <= d) v = x; }); return v && v[k] != null ? v[k] : e[k]; };
   /* old-style history kept in step for anything that still reads it */
   const histOf = V => V.slice(1).map((v, i) => ({ from: v.from, payType: V[i].payType, rate: V[i].rate, allowance: V[i].allowance || 0 }));
+  F.payTypeOn = (e, d) => hOn(e, d || F.today(), 'payType') || e.payType;
   F.rateOn = (e, d) => hOn(e, d || F.today(), 'rate') || 0;
   F.allowOn = (e, d) => hOn(e, d || F.today(), 'allowance') || 0;
   const pb = e => `<span class="bd ${{ daily: '', piece: 'y', dailysal: 'b', weekly: 'b', monthly: 'g' }[e.payType] || ''}">${F.PAYSHORT[e.payType] || e.payType}</span>${e.piece && !F.isWageWorker(e) ? ' <span title="also does piece work">🧵</span>' : ''}`;
