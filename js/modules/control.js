@@ -55,6 +55,9 @@
       { k: 'normalPairs', y: 'num', t: 'Normal finished pairs per day (0 = not used)', def: 0, min: 0, max: 100000, from: 1, h: 'On a slow day the jobs get only pairs finished ÷ normal pairs of the fixed cost; the rest stays an expense.' },
       { k: 'recost', y: 'bool', t: 'Brain offers to correct material costs after a purchase is typed late', def: true, rec: true },
       { k: 'bGrade', y: 'num', t: 'Second-quality pairs are worth … % of the normal price', def: 50, min: 0, max: 100 },
+      { k: 'wageDaily', y: 'bool', t: 'Charge daily wages to the jobs every day, from attendance', def: false, rec: true, stamp: 'wageFrom', h: 'The job gets the wage on the day the work is done, not when it is paid. The pay run then only clears it.' },
+      { k: 'convWork', y: 'bool', t: 'Fixed costs and daily wages follow the pairs really made, not the planned pairs', def: false, rec: true, stamp: 'convFrom', h: 'Counts for jobs that start from the day it is switched on.' },
+      { k: 'costReady', y: 'mode', t: 'Selling or releasing pairs while a cost is still missing', def: 'off', rec: 'warn', h: 'Shows what is missing: attendance, materials, small materials, production not typed.' },
       { k: 'lateSep', y: 'bool', t: 'Profit & Loss shows costs counted late on their own lines', def: true, rec: true, h: 'The net profit is the same either way.' },
       { k: 'autoWageAlloc', d: 'main', y: 'bool', t: 'Charge production wages to jobs automatically', def: true, rec: true },
       { k: 'defaultMarkup', d: 'main', y: 'num', t: 'Default profit % on cost', def: 25, min: 0, max: 1000 }], [['recurring', 'Fixed & recurring costs']]],
@@ -153,6 +156,8 @@
       Object.entries(by).forEach(([jid, Q]) => { const j = F.job(jid); if (!j) return; const N = F.jobNetMat(jid), pc = +F.ctl('overIssuePct') || 0; if (!Object.keys(N.need || {}).length) return;
         Object.entries(Q).forEach(([it, q]) => { const need = N.need[it] || 0, iss = (N.iss[it] || 0) + q, i = F.item(it) || {}; if (!need) return add('offBom', [`${j.no}: ${i.name || i.code} is not on the BOM of this job's articles.`]);
           if (iss > need * (1 + pc / 100) + 0.0015) add('overIssue', [`${j.no}: ${i.name || i.code} — the BOM needs ${F.qf(F.q3(need))} ${i.unit || ''}, this makes ${F.qf(F.q3(iss))} issued (${F.qf(F.q3(iss - need))} more than needed).`]); }); }); }
+    if (F.costMissing && F.ctl('costReady') !== 'off') { const jobs = new Map(); ops.filter(o => o.col === 'prd_releases' && isNew(o) && !dead(o.rec)).forEach(o => jobs.set(o.rec.job, o.rec.date)); ops.filter(o => ['sal_invoices', 'sal_deliveries'].includes(o.col) && isNew(o) && !dead(o.rec) && !o.rec.opening && !(o.rec.dns || []).length).forEach(o => (o.rec.lines || []).forEach(l => F.live('prd_releases').forEach(r => { const j = F.job(r.job); if (j && j.status === 'open' && r.lines.some(x => x.item === l.item && (x.variant || '') === (l.variant || ''))) jobs.set(j.id, o.rec.date); })));
+      jobs.forEach((d, id) => { const M = F.costMissing(id, d); if (M.length) add('costReady', [`${F.jno(id)}: the cost is not complete — ${M.slice(0, 4).join('; ')}. The profit you see now may be too high.`]); }); }
     /* staff: how far back */
     const sb = +F.ctl('staffBack') || 0; if (sb && !own()) { const lim = F.addDays(today(), -sb); ops.filter(o => DATED.test(o.col) && isNew(o) && !dead(o.rec) && !o.rec.opening && o.rec.date && o.rec.date < lim).forEach(o => hit.push(['owner', `${o.rec.no || F.COLS[o.col] || 'Entry'} is dated ${fd(o.rec.date)} — staff can enter only the last ${sb} days.`, 'staffBack'])); }
     return hit; };
@@ -226,6 +231,7 @@
   F.act.ctlDrop = () => { F.S._ctl = {}; F.render(); };
   F.txControl = (t, ch) => { if (!own()) throw new Error('Only the owner can change the Control Centre'); const docs = {};
     Object.entries(ch).forEach(([k, v]) => { const s = REG[k], d = s ? s.d : 'control', o = docs[d] || (docs[d] = F.clone(raw(d))), ps = k.split('.'); let x = o; if (ps.length > 1) { const cur = k.startsWith('ap.') ? F.sec().ap : F.settings()[ps[0]]; o[ps[0]] = Object.assign({}, cur || {}, o[ps[0]] || {}); x = o[ps[0]]; } const old = s ? F.ctl(k) : (raw('control')[k] || ''); x[ps[ps.length - 1]] = v;
+      if (s && s.stamp && v && !o[s.stamp]) o[s.stamp] = today();
       if (s && s.from) o.costFrom = today();   /* costing rules count from the day they are changed; earlier days keep the old rule */
       if (k === 'matFirst') { const M = docs.main || (docs.main = F.clone(raw('main'))); M.matBeforeProd = v !== 'off'; }
       t.audit('control', 'sys_settings', k, s ? `${s.t}: ${show(s, old)} → ${show(s, v)}` : k === 'hide' ? 'Screens by role: ' + (Object.entries(v).map(([r, L]) => F.roleLabel(r) + ' can\'t open ' + L.join(', ')).join('; ') || 'all shown') : 'Brain hints hidden: ' + (v.join(', ') || 'none')); });
