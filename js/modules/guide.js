@@ -106,6 +106,14 @@ Every save is checked in the data layer, so no screen can skip these:
 - **Sign-ins & devices** — every sign-in is recorded; a new device is reported to the owner.
 - **Owner alerts** — 🔔 bell, and a 💬 WhatsApp button for each alert (add the owner's number in Settings).
 - **Audit trail & sign-ins cannot be edited or deleted** on the server; "entered by" is checked against the signed-in person.
+- **Sign out** — in the cloud the Google account is signed out. On "This computer" the start screen opens; the books stay on the computer, and a PIN (Security Center → My PIN) is asked when they are opened again.
+- **Store locations** (Inventory) — main store, factory floor, an outside worker. Transfer goods between them; the accounts do not change. Each stock screen then asks which store.
+- **Parts made here** (Production) — a BOM inside a BOM: uppers, insoles, straps. Either made first and kept in the store, or opened into its materials in the job.
+- **Cost centres** (Accounting) — profit of each line. Sales and cost of sales follow the article category; choose the centre on vouchers, bills and journals. The rest is Common, and the total always equals the Profit & Loss.
+- **Budget limit** — Control Centre → Money & customers. Warns or stops a voucher, bill or journal that goes over the month's budget.
+- **Interest on late payments** — set the % a year in Control Centre, then Report Center → Interest on late payments. Nothing is charged until you press the button.
+- **Bank statement import** — Money → Bank Reconciliation → Import bank statement (CSV). Matching lines are ticked for you; a line missing from your books opens a filled-in voucher.
+- **Foreign currency** (Accounting) — type prices in USD on a bill or invoice and turn them into rupees. The difference on payment goes to 4140 Exchange Gain / (Loss).
 - **Restore points** — a full copy on this computer once a day and before restore / erase / year-end / clearing openings / import; the owner can put the books back exactly. **☁ Back up to Google Drive** keeps a private copy.
 - **App Check** — set-up steps in its tab.
 
