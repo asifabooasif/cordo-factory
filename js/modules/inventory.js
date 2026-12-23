@@ -83,7 +83,7 @@
   F.route('mrp', {
     title: 'Material Planning', render() {
       const jobs = F.openJobs(), need = {};
-      jobs.forEach(j => (j.lines || []).forEach(l => { const it = F.item(l.item); if (!it) return; const pairs = l.packs * (it.pack || 1); (it.bom || []).forEach(b => { const k = F.key(b.item, b.variant), x = need[k] || (need[k] = { item: b.item, variant: b.variant, req: 0, issued: 0 }); x.req += b.qty * pairs * (1 + (b.waste || 0) / 100); }); }));
+      jobs.forEach(j => (j.lines || []).forEach(l => { F.bomNeed([l]).filter(b => !b.allow).forEach(b => { const k = F.key(b.item, b.variant), x = need[k] || (need[k] = { item: b.item, variant: b.variant, req: 0, issued: 0 }); x.req += b.qty; }); }));
       jobs.forEach(j => F.live('prd_issues').filter(i => i.job === j.id).forEach(i => i.lines.forEach(l => { const x = need[F.key(l.item, l.variant)]; if (x) x.issued += i.kind === 'return' ? -l.qty : l.qty; })));
       const rows = Object.values(need).map(x => { const st = F.stock(x.item, x.variant).qty, rem = Math.max(0, F.q3(x.req - x.issued)); return Object.assign(x, { st, rem, short: Math.max(0, F.q3(rem - st)) }); }).sort((a, b) => b.short - a.short);
       return F.head('Material planning', '', 'For all open jobs: BOM requirement (with wastage) − already issued, against stock on hand.')

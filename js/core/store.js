@@ -23,6 +23,7 @@
     mst_parties: 'Customers & suppliers', mst_employees: 'Employees', mst_operations: 'Operations & piece rates',
     acc_accounts: 'Chart of accounts', acc_journal: 'Journal entries (general ledger)', acc_assets: 'Fixed assets',
     acc_loans: 'Bank loans', acc_recurring: 'Recurring / fixed expenses', acc_budgets: 'Budgets',
+    mst_locations: 'Store locations', mst_centres: 'Cost centres', inv_transfers: 'Transfers between stores', prd_parts: 'Parts made here',
     inv_moves: 'Stock movements', inv_adjust: 'Stock adjustments & stock takes',
     sal_quotes: 'Quotations', sal_deliveries: 'Delivery notes', sal_invoices: 'Sales invoices', sal_receipts: 'Customer receipts', sal_returns: 'Sales returns',
     pur_orders: 'Purchase orders', pur_grns: 'Goods received notes', pur_bills: 'Supplier bills', pur_payments: 'Supplier payments', pur_returns: 'Purchase returns',
