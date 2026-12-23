@@ -73,6 +73,7 @@
     ['5135', 'Salaries - Production (monthly staff)', 'expense', 'Cost of production', 'dl'],
     ['5140', 'EPF / ETF - Production', 'expense', 'Cost of production', 'dl'],
     ['5150', 'Overtime & Bonus - Production', 'expense', 'Cost of production', 'dl'],
+    ['5160', 'Outside Work (stitching, printing…)', 'expense', 'Cost of production', 'dl'],
     ['5200', 'Factory Overheads - General', 'expense', 'Factory overheads', 'oh'],
     ['5210', 'Factory Electricity', 'expense', 'Factory overheads', 'oh'],
     ['5220', 'Factory Rent', 'expense', 'Factory overheads', 'oh'],

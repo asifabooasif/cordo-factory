@@ -26,7 +26,7 @@
     inv_moves: 'Stock movements', inv_adjust: 'Stock adjustments & stock takes',
     sal_quotes: 'Quotations', sal_deliveries: 'Delivery notes', sal_invoices: 'Sales invoices', sal_receipts: 'Customer receipts', sal_returns: 'Sales returns',
     pur_orders: 'Purchase orders', pur_grns: 'Goods received notes', pur_bills: 'Supplier bills', pur_payments: 'Supplier payments', pur_returns: 'Purchase returns',
-    prd_jobs: 'Jobs', prd_issues: 'Material issues & returns', prd_logs: 'Daily production (piece work)', prd_releases: 'Finished goods releases', prd_alloc: 'Job cost allocations', prd_absorb: 'Daily fixed-cost charging to jobs', prd_misc: 'Miscellaneous charged to jobs', prd_qc: 'Quality checks',
+    prd_jobs: 'Jobs', prd_issues: 'Material issues & returns', prd_logs: 'Daily production (piece work)', prd_releases: 'Finished goods releases', prd_alloc: 'Job cost allocations', prd_absorb: 'Daily fixed-cost charging to jobs', prd_misc: 'Miscellaneous charged to jobs', prd_qc: 'Quality checks', prd_outwork: 'Outside work',
     pay_attendance: 'Attendance', pay_calendar: 'Working-days calendar', pay_runs: 'Payroll runs', pay_advances: 'Salary advances', pay_loans: 'Staff loans',
     bnk_vouchers: 'Payment / receipt / contra vouchers', bnk_cheques: 'Cheques', bnk_recons: 'Bank reconciliations'
   };
@@ -182,13 +182,14 @@
       ops.forEach(o => { if (!o.del && o.rec && '_base' in o.rec) delete o.rec._base; });
       for (let i = 0; i < ops.length; i += 450) chunks.push(ops.slice(i, i + 450));
       if (chunks.length > 1) console.warn('Large commit split into', chunks.length, 'batches');
-      /* this computer's copy first (so it opens instantly next time), then the cloud */
-      Local.commit(Cloud.mirror(fid), all.map(o => o.del ? { col: o.col, id: o.id, del: true } : { col: o.col, rec: o.rec })).catch(() => { });
       F.usage && all.forEach(o => F.usage.add('w', o.col, 1)); F.usage && F.usage.add('r', '_rules', chunks.length);   /* rules read the access record once per batch */
       /* resolves at once when offline (Firestore keeps the batch in its local queue); errors are reported.
          A delete becomes a small marker {_del:true} so every computer's copy removes it too. */
-      const ps = chunks.map(ch => { const b = Cloud.fs.batch(); ch.forEach(o => { const r = base.collection(o.col).doc(o.del ? o.id : o.rec.id); if (o.del) b.set(r, { id: o.id, _del: true, _srv: SRV }); else b.set(r, Object.assign(clean(o.rec), { _srv: SRV })); }); return b.commit(); });
-      Promise.all(ps).then(() => F.syncState && F.syncState('☁️ Saved to Firebase', 'ok')).catch(e => { F.toast('Cloud save failed: ' + e.message, 'err'); F.syncState && F.syncState('Cloud error', 'err'); });
+      const bs = chunks.map(ch => { const b = Cloud.fs.batch(); ch.forEach(o => { const r = base.collection(o.col).doc(o.del ? o.id : o.rec.id); if (o.del) b.set(r, { id: o.id, _del: true, _srv: SRV }); else b.set(r, Object.assign(clean(o.rec), { _srv: SRV })); }); return b; });   /* a record the cloud can't hold stops here — nothing is saved anywhere */
+      /* this computer's copy first (so it opens instantly next time), then the cloud */
+      Local.commit(Cloud.mirror(fid), all.map(o => o.del ? { col: o.col, id: o.id, del: true } : { col: o.col, rec: o.rec })).catch(() => { });
+      const ps = bs.map(b => b.commit());
+      Promise.all(ps).then(() => F.syncState && F.syncState('☁️ Saved to Firebase', 'ok')).catch(e => { F.toast('Cloud save failed: ' + e.message + ' — this entry was NOT saved. Loading the books from the server again…', 'err'); F.syncState && F.syncState('Cloud error', 'err'); if (Cloud.resync && Cloud.fid === fid) Promise.resolve(Cloud.resync(true)).then(() => F.render && F.render()).catch(() => { }); });
       return Promise.resolve();
     },
     async saveFactory(f) { await Cloud.fs.collection('factories').doc(f.id).set(clean(f), { merge: true }); },
