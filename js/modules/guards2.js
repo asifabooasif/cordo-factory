@@ -53,5 +53,5 @@
       if (short.length) bad.push(`${it.code || it.name}: materials are not issued for ${f1} finished pairs in ${j.no} — ${short.slice(0, 4).join('; ')}${short.length > 4 ? '; and ' + (short.length - 4) + ' more' : ''}. Issue the materials to ${j.no} for this article first (dated on or before ${fd(date)}), then enter the finished pairs.`); });
     return bad; };
 
-  F.hooks.guard.push(async ops => { if (F.S._secSkip) return; const b = F.jobDateCheck(ops).concat(F.stockDateCheck(ops)).concat(F.matCoverCheck(ops)); if (b.length) throw new Error(b[0] + (b.length > 1 ? ` (and ${b.length - 1} more)` : '')); });
+  F.hooks.guard.push(async ops => { if (F.S._secSkip) return; if (F.controlGate) return F.controlGate(ops);   /* Control Centre decides: off / warn / owner / block */ const b = F.jobDateCheck(ops).concat(F.stockDateCheck(ops)).concat(F.matCoverCheck(ops)); if (b.length) throw new Error(b[0] + (b.length > 1 ? ` (and ${b.length - 1} more)` : '')); });
 })(window.F);
