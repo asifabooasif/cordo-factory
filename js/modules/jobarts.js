@@ -180,7 +180,7 @@
       const whole = itm => { const it = F.item(itm) || {}; return /^(pr|prs|pair|pairs|pc|pcs|piece|pieces|nos|no|each|set|sets|unit|units)$/i.test(String(it.unit || '').trim()); };
       const qv = arts.map(() => ({})), qvV = arts.map(() => ({}));
       const addQ = (i, it, amt, sid) => { const r = ratio(sid, it); if (!r) return; qv[i][it] = (qv[i][it] || 0) + amt * r; qvV[i][it] = (qvV[i][it] || 0) + amt; };
-      const gotOf = (i, itm) => { const v = val[i][itm] || 0, vq = qvV[i][itm] || 0, u = unit(itm); let g = (qv[i][itm] || 0) + (u > 0 ? (v - vq) / u : 0); if (whole(itm) && Math.abs(g - Math.round(g)) < 0.02) g = Math.round(g); return Math.max(0, g); };
+      const rawOf = (i, itm) => { const v = val[i][itm] || 0, vq = qvV[i][itm] || 0, u = unit(itm); let g = (qv[i][itm] || 0) + (u > 0 ? (v - vq) / u : 0); if (whole(itm) && Math.abs(g - Math.round(g)) < 0.02) g = Math.round(g); return Math.max(0, g); };
       const leftOf = (x, g, itm) => { let l = Math.max(0, x.qty - g); if (whole(itm)) l = Math.round(l); else if (l <= Math.max(0.001, x.qty * 0.005)) l = 0; return l; };   /* dust from rounding is not a shortage */
       /* material value that belongs to each article, per material */
       const val = arts.map(() => ({})), untr = arts.map(() => 0), mv = arts.map(() => 0); let mvShared = 0;
@@ -211,6 +211,12 @@
         if (sw > 0) Object.keys(nk).forEach((itm, q) => { val[i][itm] = (val[i][itm] || 0) + untr[i] * w[q] / sw; }); });
       /* misc charged without an article: spread by each article's misc rate */
       if (mvShared) arts.forEach((a, i) => { if (misT && mis[a.key]) mv[i] += mvShared * mis[a.key] / misT; });
+      /* pairs and pieces are counted in whole numbers: what the job got is shared over the articles as whole units that add up to it exactly — never 40.599 pairs (v3.33.0) */
+      const WQ = {}, wholeQ = itm => { if (WQ[itm]) return WQ[itm]; const raw = arts.map((a, i) => rawOf(i, itm)), sum = F.sum(raw, x => x), net = iq[itm] || 0, T = Math.abs(net - Math.round(net)) < 1e-6 && Math.abs(sum - net) <= 1 + arts.length * 0.02 ? Math.round(net) : Math.round(sum), g = raw.map(x => Math.floor(x + 0.02)), nd = i => (need[i][itm] || {}).qty || 0; let r = T - F.sum(g, x => x), n = 0;
+        while (r > 0 && n++ < 5000) { const c = arts.map((a, i) => i).filter(i => raw[i] > 1e-6 || nd(i) > 0), room = c.filter(i => g[i] + 1 <= nd(i) + 1e-6), L = room.length ? room : c; if (!L.length) break; L.sort((x, y) => (raw[y] - g[y]) - (raw[x] - g[x]) || x - y); g[L[0]]++; r--; }
+        while (r < 0 && n++ < 5000) { const L = arts.map((a, i) => i).filter(i => g[i] > 0).sort((x, y) => (raw[x] - g[x]) - (raw[y] - g[y]) || x - y); if (!L.length) break; g[L[0]]--; r++; }
+        return WQ[itm] = g; };
+      const gotOf = (i, itm) => whole(itm) ? wholeQ(itm)[i] : rawOf(i, itm);
       const fn = key => { const i = idx[key]; if (i == null) return 0; const nk = need[i]; let r = 0;
         Object.keys(nk).forEach(itm => { const x = nk[itm], v = Math.max(0, val[i][itm] || 0);
           if (x.allow) { r += Math.max(0, x.amt - v); return; }
@@ -225,6 +231,8 @@
           out.push({ item: itm, need: x.qty, iss: got, left, issV: v, leftV, whole: whole(itm), vars: x.vars }); });
         if (mis[key]) out.push({ misc: true, needAmt: mis[key], issV: Math.max(0, mv[i]), leftV: Math.max(0, mis[key] - mv[i]) });
         return out; };
+      /* rupees of each whole-unit material by whole units: how far each article's share is from its own whole quantity */
+      fn.wholeDiff = () => { const out = []; Object.keys(iq).filter(m => whole(m) && iq[m] > 0).forEach(m => { const g = wholeQ(m), cur = arts.map((a, i) => Math.round(val[i][m] || 0)), tot = F.sum(cur, x => x); if (!(tot > 0) || !F.sum(g, x => x)) return; const tg = F.split(tot, g), d = arts.map((a, i) => ({ key: a.key, d: tg[i] - cur[i] })).filter(x => x.d); if (d.some(x => Math.abs(x.d) > 2)) out.push({ item: m, rows: d }); }); return out; };
       fn.misLeft = key => { const i = idx[key]; return i == null || !mis[key] ? 0 : Math.round(Math.max(0, mis[key] - mv[i])); };   /* small materials (misc rate) still to charge */
       return fn; })();
   };
