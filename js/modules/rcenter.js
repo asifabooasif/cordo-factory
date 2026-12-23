@@ -42,7 +42,7 @@
 
   /* ---------- Sales trend by month ---------- */
   rep('salestrend', 'Sales analysis', 'Sales trend by month', (from, to) => { const M = months(from, to);
-    const rows = M.map(([a, b, ym]) => { const iv = realInv(a, b), rt = F.live('sal_returns').filter(r => r.date >= a && r.date <= b), cogs = F.drBal({ accs: ['5400', '5390'], from: a, to: b }), net = F.sum(iv, i => i.net), ret = F.sum(rt, r => r.net || 0), pr = F.sum(iv, i => pairsOf(i.lines));
+    const rows = M.map(([a, b, ym]) => { const iv = realInv(a, b), rt = F.live('sal_returns').filter(r => r.date >= a && r.date <= b), cogs = F.drBal({ accs: ['5400', '5390', '5395'], from: a, to: b }), net = F.sum(iv, i => i.net), ret = F.sum(rt, r => r.net || 0), pr = F.sum(iv, i => pairsOf(i.lines));
       return { ym, n: iv.length, cust: new Set(iv.map(i => i.party)).size, pairs: pr, net, ret, cogs, gp: net - ret - cogs }; });
     const mx = Math.max(1, ...rows.map(r => r.net)), T = k => F.sum(rows, r => r[k]), book = F.sum(F.lines().filter(l => l.date >= from && l.date <= to && ['4000', '4010'].includes(l.a) && !(l.je.src && l.je.src.t === 'receipt')), l => l.cr - l.dr);
     return `<table class="tbl"><tr>${th('Month')}${th('Invoices', 1)}${th('Customers', 1)}${th('Pairs', 1)}${th('Net sales', 1)}${th('')}${th('Returns', 1)}${th('Cost of goods sold', 1)}${th('Gross profit', 1)}${th('Margin', 1)}${th('Per pair', 1)}</tr>
