@@ -81,7 +81,7 @@
     const f = F.factory || {}; b.innerHTML = `${f.logo ? `<img src="${esc(f.logo)}">` : '<span>🏭</span>'}<b>${esc(f.name || 'Company')}</b><small>${fyLabel()}</small><i>▾</i>`;
     let sb = F.$('stbar'); if (!sb) { document.querySelector('main.main').insertAdjacentHTML('beforeend', '<footer id="stbar" class="stbar"></footer>'); sb = F.$('stbar'); }
     const lk = F.setting('lockDate');
-    sb.innerHTML = `<span>🏭 ${esc(f.name || '')}</span><span>${fyLabel()}</span><span>${lk ? '🔒 locked to ' + F.fd(lk) : '🔓 not locked'}</span><span>👤 ${esc(F.mode === 'local' ? 'This computer' : F.user || '')} · ${esc({ owner: 'Owner', accountant: 'Accountant', viewer: 'View only' }[F.role] || '')}</span><span>${F.mode === 'cloud' ? (navigator.onLine ? '☁ Cloud · online' : '⚠ Offline') : '💾 This computer'}</span>${window.erpDesk ? '<span>🖥 Desktop app</span>' : ''}<span class="sp"></span><span>${new Date().toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</span><span class="muted">Ctrl+K search · Ctrl+Shift+O company · F1 help</span>`;
+    sb.innerHTML = `<span>🏭 ${esc(f.name || '')}</span><span>${fyLabel()}</span><span>${lk ? '🔒 locked to ' + F.fd(lk) : '🔓 not locked'}</span><span>👤 ${esc(F.mode === 'local' ? 'This computer' : F.user || '')} · ${esc({ owner: 'Owner', accountant: 'Accountant', viewer: 'View only' }[F.role] || '')}</span><a href="#" data-act="signOut" title="Sign out and open the start screen">⏻ Sign out</a><span>${F.mode === 'cloud' ? (navigator.onLine ? '☁ Cloud · online' : '⚠ Offline') : '💾 This computer'}</span>${window.erpDesk ? '<span>🖥 Desktop app</span>' : ''}<span class="sp"></span><span>${new Date().toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}</span><span class="muted">Ctrl+K search · Ctrl+Shift+O company · F1 help</span>`;
   };
   const of0 = F.openFactory; F.openFactory = async fid => { await of0(fid); try { F.factory.lastOpened = new Date().toISOString(); F.db.saveFactory(F.factory).catch(() => { }); } catch (e) { } bar(); deskAuto(); };
   F.hooks.afterCommit.push(() => { if (F.$('stbar')) bar(); });
@@ -95,6 +95,10 @@
   F.act.signOut = async () => { try { sessionStorage.removeItem('cordo_unlocked'); } catch (e) { }
     if (F.mode === 'cloud') { try { await firebase.auth().signOut(); } catch (e) { console.warn(e); } } else localStorage.removeItem('ferp_mode');
     location.reload(); };
+  /* v3.35.1: "Create your factory" had no way out — a computer without a company was stuck there */
+  { const g = F.$('gate'), exit = () => { if (g.hidden || !F.$('nf_name') || !g.contains(F.$('nf_name')) || F.$('gateout')) return; const box = g.querySelector('.gc') || g;
+      box.insertAdjacentHTML('beforeend', `<div id="gateout" style="margin-top:14px"><p class="muted sm">${F.mode === 'local' ? 'You are in "This computer only". Your cloud books are safe — go back to open them.' : 'Signed in as ' + esc(F.user || '')}</p><button class="btn" data-act="signOut">← ${F.mode === 'local' ? 'Back to the start screen' : 'Sign out'}</button></div>`); };
+    if (g) { new MutationObserver(exit).observe(g, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] }); exit(); } }
   /* the last company of each data location, so changing location never opens the wrong one */
   try { const k = localStorage.getItem('ferp_fid_' + F.mode); if (F.mode && k) localStorage.setItem('ferp_fid', k); } catch (e) { }
   { const of1 = F.openFactory; F.openFactory = async fid => { const r = await of1(fid); try { localStorage.setItem('ferp_fid_' + F.mode, fid); } catch (e) { } return r; }; }

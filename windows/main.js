@@ -49,7 +49,7 @@ const readJ = (n, d) => { try { return Object.assign({}, d, JSON.parse(fs.readFi
 const writeJ = (n, o) => { try { fs.writeFileSync(jfile(n), JSON.stringify(o)); } catch (e) { } };
 const winCfg = () => readJ('win-settings.json', { tray: true, autostart: false });
 const dataDir = () => readJ('local-db.json', {}).dir || path.join(app.getPath('documents'), 'LankaFactoryERP');
-let mainWin = null, tray = null, quitting = false, badgeCount = 0;
+let mainWin = null, tray = null, quitting = false, updateReady = false, badgeCount = 0;
 const hiddenStart = process.argv.includes('--hidden');
 const iconFile = () => path.join(__dirname, 'build', 'icon.png');
 const send = (c, a) => { if (mainWin) { showWin(); mainWin.webContents.send('desk:cmd', c, a); } };
@@ -111,7 +111,7 @@ function create() {
   const save = () => { if (win.isDestroyed()) return; const b = win.getNormalBounds(); writeJ('window.json', { x: b.x, y: b.y, width: b.width, height: b.height, max: win.isMaximized() }); };
   win.on('resize', save); win.on('move', save);
   win.on('focus', () => { try { win.flashFrame(false); } catch (e) { } });
-  win.on('close', e => { save(); const c = winCfg(); if (!quitting && c.tray !== false && tray) { e.preventDefault(); win.hide(); if (!c.notedTray) { try { new Notification({ title: 'CORDO is still running', body: 'It stays in the system tray so alerts can reach you. Right-click the tray icon to quit.' }).show(); } catch (x) { } writeJ('win-settings.json', Object.assign(c, { notedTray: true })); } } });
+  win.on('close', e => { save(); if (updateReady) quitting = true; /* a waiting update installs when the window is closed, not only on Exit */ const c = winCfg(); if (!quitting && c.tray !== false && tray) { e.preventDefault(); win.hide(); if (!c.notedTray) { try { new Notification({ title: 'CORDO is still running', body: 'It stays in the system tray so alerts can reach you. Right-click the tray icon to quit.' }).show(); } catch (x) { } writeJ('win-settings.json', Object.assign(c, { notedTray: true })); } } });
   /* Google refuses sign-in from browsers that call themselves Electron */
   win.webContents.setUserAgent(win.webContents.getUserAgent().replace(/\s?Electron\/\S+/i, '').replace(/\s?lanka-\S+\/\S+/i, ''));
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -140,7 +140,7 @@ app.whenReady().then(async () => { await serve(); buildMenu(); if (winCfg().tray
     autoUpdater.on('update-not-available', () => { if (manualCheck) { manualCheck = false; dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'CORDO is up to date', detail: 'Version ' + app.getVersion() }).catch(() => { }); } });
     autoUpdater.on('update-available', i => { if (manualCheck) { manualCheck = false; dialog.showMessageBox(mainWin, { type: 'info', title: 'CORDO', message: 'Downloading CORDO ' + i.version + '…', detail: 'You will be asked to restart when it is ready.' }).catch(() => { }); } });
     autoUpdater.on('error', er => { if (manualCheck) { manualCheck = false; dialog.showMessageBox(mainWin, { type: 'warning', title: 'CORDO', message: 'Could not check for updates', detail: String(er && er.message || er).slice(0, 300) + '\n\nCheck the internet connection and try again.' }).catch(() => { }); } });
-    autoUpdater.on('update-downloaded', info => {
+    autoUpdater.on('update-downloaded', info => { updateReady = true;
       const w = BrowserWindow.getAllWindows()[0];
       dialog.showMessageBox(w, { type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1, title: 'Update ready',
         message: 'CORDO ' + info.version + ' is ready.', detail: 'Restart now to use the new version (your data is kept). "Later" installs it when you close the app.' })
