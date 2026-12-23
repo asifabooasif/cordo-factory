@@ -55,6 +55,7 @@
       { k: 'normalPairs', y: 'num', t: 'Normal finished pairs per day (0 = not used)', def: 0, min: 0, max: 100000, from: 1, h: 'On a slow day the jobs get only pairs finished ÷ normal pairs of the fixed cost; the rest stays an expense.' },
       { k: 'recost', y: 'bool', t: 'Brain offers to correct material costs after a purchase is typed late', def: true, rec: true },
       { k: 'bGrade', y: 'num', t: 'Second-quality pairs are worth … % of the normal price', def: 50, min: 0, max: 100 },
+      { k: 'lateSep', y: 'bool', t: 'Profit & Loss shows costs counted late on their own lines', def: true, rec: true, h: 'The net profit is the same either way.' },
       { k: 'autoWageAlloc', d: 'main', y: 'bool', t: 'Charge production wages to jobs automatically', def: true, rec: true },
       { k: 'defaultMarkup', d: 'main', y: 'num', t: 'Default profit % on cost', def: 25, min: 0, max: 1000 }], [['recurring', 'Fixed & recurring costs']]],
     ['payroll', '👷', 'Payroll', [
