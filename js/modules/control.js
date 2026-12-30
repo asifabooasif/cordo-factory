@@ -45,6 +45,7 @@
       { k: 'overIssuePct', y: 'num', t: '… allowed extra % (normal waste)', def: 5, min: 0, max: 100 },
       { k: 'offBom', y: 'mode', t: 'Issuing a material that is not on the job\'s BOM', def: 'off', rec: 'warn' },
       { k: 'matFirst', y: 'mode', t: 'Finished pairs before their materials are issued', def: 'block', rec: 'block' },
+      { k: 'owedRel', y: 'mode', t: 'Releasing or completing pairs whose materials are not all issued', def: 'owner', rec: 'owner', h: 'Until the missing purchase is entered and issued, the cost of these pairs is too low.' },
       { k: 'jobDates', y: 'mode', t: 'Work outside the job\'s dates, or on a closed job', def: 'block', rec: 'block' },
       { k: 'fgCats', d: 'main', y: 'list', t: 'Finished-goods categories', def: [] }], [['operations', 'Operations & processes'], ['items', 'Items & BOM']]],
     ['costing', '🧮', 'Costing', [
@@ -142,7 +143,7 @@
   const isNew = o => !o.del && o.rec && !F.get(o.col, o.rec.id);
   const DATED = /^(sal_(invoices|receipts|returns|deliveries)|pur_(bills|payments|grns|returns)|bnk_vouchers|prd_(logs|issues|misc|releases)|pay_(runs|advances|loans)|inv_adjust)$/;
   F.controlCheck = ops => { const hit = []; const add = (k, L) => { const md = F.ctl(k); if (md && md !== 'off') L.forEach(x => hit.push([md, x, k])); };
-    add('jobDates', F.jobDateCheck(ops)); add('negStock', F.stockDateCheck(ops)); if (F.ctl('matFirst') !== 'off') add('matFirst', F.matCoverCheck(ops, true));
+    add('jobDates', F.jobDateCheck(ops)); add('negStock', F.stockDateCheck(ops)); if (F.ctl('matFirst') !== 'off') add('matFirst', F.matCoverCheck(ops, true).map(x => F.ctl('matFirst') === 'block' ? x : x + ' If you save, the missing quantity stays on the list "Used but not issued" until its purchase is entered and issued.')); if (F.owedReleaseCheck) add('owedRel', F.owedReleaseCheck(ops));
     /* bills */
     const bills = ops.filter(o => o.col === 'pur_bills' && !o.del && !dead(o.rec) && !o.rec.opening);
     if (F.ctl('billDup') !== 'off') bills.forEach(o => { const b = o.rec, old = F.get('pur_bills', b.id), k = F.billRefKey(b.ref); if (!k || (old && F.billRefKey(old.ref) === k)) return;
