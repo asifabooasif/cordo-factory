@@ -35,10 +35,11 @@
     if (F.S._pbBypass || F.S._dryRun || !F.G.pl) return save0.apply(this, arguments);
     try { const date = F.val('pl_d'), rows = F.G.pl.rows, sugg = [], extra = [];
       rows.forEach((r, i) => { if (!(r.pairs > 0 && r.job && r.sku && r.op)) return; const [item, variant] = r.sku.split('|');
+        if (r.tb && isMain(r.op)) { F.plExpand(r, date).forEach(x => extra.push({ job: x.job, item, variant: variant || '', op: x.op, pairs: x.pairs, date })); return; }
         if (isMain(r.op)) { const st = F.partState(r.job, item, variant || '', r.op, extra.slice(), null), sp = F.splitWhole(st, r.pairs);
           if (sp && sp.partLines.length) sugg.push({ i, r, item, variant: variant || '', st, sp }); }
         extra.push({ job: r.job, item, variant: variant || '', op: r.op, pairs: r.pairs, date }); });
-      const sig = JSON.stringify(rows.map(r => [r.emp, r.job, r.sku, r.op, r.pairs, r.pay]));
+      const sig = JSON.stringify(rows.map(r => [r.emp, r.job, r.sku, r.op, r.pairs, r.pay, r.tb || '']));
       if (sugg.length && !(F.S._plw && F.S._plw.sig === sig)) {
         const box = F.$('pl_wait'); if (box) box.remove();
         const h = sugg.map((s, n) => { const j = F.job(s.r.job) || {}, std = rateOf(s.r.op, s.item, date) * s.r.pairs, newPay = F.sum(s.sp.partLines, x => rateOf(x.op, s.item, date) * x.pairs) + rateOf(s.r.op, s.item, date) * s.sp.rest;
