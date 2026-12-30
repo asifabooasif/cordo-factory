@@ -38,8 +38,17 @@
   const at = date => { const d = doc(); if (!d) return build(); if (!date || date >= (d.from || '')) return d.cur; const v = (d.versions || []).filter(x => (x.from || '') <= date && date <= x.until).pop(); return v && usedVersion(d, v) ? v.p : d.cur; };
 
   /* effective process of an article on a date: [{op, rate, src}] in order */
-  F.processOf = (itemId, date) => {
-    const p = at(date), it = F.item(itemId) || {}, c = it.sub || 'Other', a = p.arts[itemId] || {}, skip = a.skip || [];
+  /* v3.36.1: an older version is only for articles that really had production in that period. A new category / article,
+     or one whose operations were linked later, always shows its CURRENT operations, on any date (an operation that was
+     already linked then keeps the rate of that date) */
+  const dayOf = x => x ? new Date(x).toLocaleDateString('en-CA') : '';
+  const madeThen = (itemId, d, date) => { const v = (d.versions || []).filter(x => (x.from || '') <= date && date <= x.until).pop(); if (!v) return false;
+    const L = F.live('prd_logs').filter(l => l.item === itemId && l.date >= (v.from || '') && l.date <= v.until); if (!L.length) return false; const old = effOf(v.p, itemId).map(x => x.op), known = o => old.includes(o) || old.includes(op(o).parent);
+    return L.every(l => known(l.op)) && L.some(l => !l.createdAt || dayOf(l.createdAt) <= v.until); };   /* typed late, after the process changed = not "made then" */
+  F.processOf = (itemId, date) => { const d = doc(), p = at(date); if (!d || p === d.cur || madeThen(itemId, d, date)) return effOf(p, itemId);
+    const old = effOf(p, itemId); return effOf(d.cur, itemId).map(x => { const o = old.find(y => y.op === x.op); return o ? Object.assign({}, x, { rate: o.rate, src: o.src, catRate: o.catRate }) : x; }); };
+  const effOf = (p, itemId) => {
+    const it = F.item(itemId) || {}, c = it.sub || 'Other', a = p.arts[itemId] || {}, skip = a.skip || [];
     const base = (p.cats[c] || []).filter(x => !skip.includes(x.op)).map(x => ({ op: x.op, rate: (a.rates || {})[x.op] != null ? a.rates[x.op] : x.rate, src: (a.rates || {})[x.op] != null ? 'article' : c, catRate: x.rate }));
     const extra = (a.extra || []).map(x => ({ op: x.op, rate: x.rate, src: 'extra work', catRate: null }));
     const real = x => { const o = F.get('mst_operations', x.op); return o && o.active !== false && o.name; };
@@ -70,7 +79,7 @@
       const s = F.st('operations', { tab: 'cats', eff: today(), c: '' }), p = cur(), cs = cats(); if (!s.c || !cs.includes(s.c)) s.c = cs[0] || '';
       let h = F.head('Operations & production processes', `<button class="btn p edit" data-act="opEdit">+ Operation</button>`, 'Link operations to each category with their piece rates. Articles inherit the category process and can add extra works or pay a different rate. A pair is finished when its whole process is done.')
         + F.tabs('operations', [['cats', 'Category processes'], ['arts', 'Article processes'], ['ops', 'Operation list'], ['labour', 'Labour cost per pair'], ['history', 'Change history']], s.tab)
-        + (['cats', 'arts'].includes(s.tab) ? `<div class="pbar"><label>Changes apply from <input type="date" value="${s.eff}" data-on="prEff"></label><span class="muted sm">Work dated before this keeps the old process and rates. ${doc() && doc().from ? 'Current process since ' + F.fd(doc().from) + '.' : ''}</span></div>` : '');
+        + (['cats', 'arts'].includes(s.tab) ? `<div class="pbar"><label>Changes apply from <input type="date" value="${s.eff}" data-on="prEff"></label><span class="muted sm">Work already entered before this keeps its old process and rates. New articles and newly linked operations work on any date. ${doc() && doc().from ? 'Current process since ' + F.fd(doc().from) + '.' : ''}</span></div>` : '');
       if (!OPS().length) return h + F.empty('First add your operations (Cutting, Stitching, Pasting, Packing…).', '<button class="btn p" data-act="opEdit">+ Operation</button>');
       if (s.tab === 'cats') {
         h += `<div class="pcards">${cs.map(c => { const list = p.cats[c] || [], n = arts(c).length; return `<div class="card pcard"><div class="ph" style="margin:0 0 6px"><h3 style="margin:0">${F.esc(c)}</h3><small class="muted">${n} articles</small></div>
