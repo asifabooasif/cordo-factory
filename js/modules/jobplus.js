@@ -55,7 +55,7 @@
 
   /* the plan: journal lines (inside 1310 of the job) + every article before / after */
   F.jobAddPlan = (jid, adds, mode, custom) => {
-    const j = F.job(jid), W = F.jobArtWip(jid), before = W.arts.map(a => ({ key: a.key, item: a.item, variant: a.variant, it: a.it, pairs: a.pairs, relPairs: a.relPairs, rel: a.rel, c: Object.fromEntries(CATS.map(c => [c, a[c]])) }));
+    const j = F.job(jid), W = F.jobArtWip(jid), before = W.arts.map(a => ({ key: a.key, item: a.item, variant: a.variant, it: a.it, pairs: a.pairs, relPairs: a.relPairs, rel: a.rel, ...(a.work != null ? { work: a.work } : {}), ...(a.tw != null ? { tw: a.tw } : {}) /* the same shares as the job file shows (v3.37.0) */, c: Object.fromEntries(CATS.map(c => [c, a[c]])) }));
     const after = before.map(a => Object.assign({}, a, { c: Object.assign({}, a.c), addPairs: 0, isNew: false }));
     adds.forEach(ad => { let x = after.find(a => a.key === ad.key); if (!x) { x = { key: ad.key, item: ad.item, variant: ad.variant, it: F.item(ad.item), pairs: 0, relPairs: 0, rel: 0, c: Object.fromEntries(CATS.map(c => [c, 0])), addPairs: 0, isNew: true }; after.push(x); } x.addPairs += ad.pairs; });
     const target = after.map(a => Object.assign({}, a, { pairs: a.pairs })), targetT = after.map(a => Object.assign({}, a, { pairs: a.pairs + a.addPairs }));
@@ -66,8 +66,8 @@
       const isMat = cat === 'Material' || wk.startsWith('m:'), shareIt = isMat ? (mode === 'share' || mode === 'freshmat') : (mode === 'share' || mode === 'time'), T0 = shareIt ? targetT : target;
       const tgt = T0.filter(a => a.pairs > 0).length ? T0 : before, was = F.jobArtSplit(amt, wk, before), now = F.jobArtSplit(amt, wk, tgt);
       before.forEach((a, i) => { after[i].c[cat] -= was[i]; });
-      tgt.forEach((a, i) => { const x = after.find(y => y.key === a.key); x.c[cat] += now[i]; if (now[i]) { const ln = now[i] > 0 ? { a: '1310', dr: now[i], j: jid, ja: a.key, memo: cat } : { a: '1310', cr: -now[i], j: jid, ja: a.key, memo: cat }; if (wk !== 'pairs') ln.it = wk.slice(2); L.push(ln); } });   /* keeps which material it is (v3.29.12) */
-      const pl = { a: '1310', j: jid, memo: cat }; if (wk !== 'pairs') pl.it = wk.slice(2); if (amt > 0) pl.cr = amt; else pl.dr = -amt; L.push(pl); }));
+      tgt.forEach((a, i) => { const x = after.find(y => y.key === a.key); x.c[cat] += now[i]; if (now[i]) { const ln = now[i] > 0 ? { a: '1310', dr: now[i], j: jid, ja: a.key, memo: cat } : { a: '1310', cr: -now[i], j: jid, ja: a.key, memo: cat }; if (wk.startsWith('m:')) ln.it = wk.slice(2); L.push(ln); } });   /* keeps which material it is (v3.29.12) */
+      const pl = { a: '1310', j: jid, memo: cat }; if (wk.startsWith('m:')) pl.it = wk.slice(2); if (amt > 0) pl.cr = amt; else pl.dr = -amt; L.push(pl); }));
     /* custom: move amounts from existing articles to the new ones */
     const moved = {};
     if (mode === 'custom') { const news = after.filter(a => a.addPairs > 0); CATS.forEach(cat => { const x = custom[cat] || 0; if (!x) return; if (x < 0) throw new Error('Amounts to move must be positive');
