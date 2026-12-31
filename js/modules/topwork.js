@@ -41,7 +41,7 @@
 
   /* ---------------- questions at save ---------------- */
   F.topsOften = item => { const from = F.addDays(F.today(), -60); return F.live('prd_logs').some(l => l.item === item && l.date >= from && op(l.op).parent && l.op === (topOf(op(l.op).parent) || {}).id); };
-  const save0 = F.act.logSave; F.act.logSave = function () { if (F.S._dryRun || F.S._pbBypass || !F.G.pl) return save0.apply(this, arguments);
+  const save0 = F.act.logSave; F.act.logSave = function () { if (F.S._dryRun || F.S._pbBypass || !F.G.pl || (F.topExtra && F.topExtra())) return save0.apply(this, arguments);
     const rows = F.G.pl.rows.filter(r => r.pairs > 0 && r.job && r.sku && r.op && F.topIsMain(r.op)), sig = JSON.stringify(F.G.pl.rows.map(r => [r.emp, r.job, r.sku, r.op, r.pairs, r.tb || ''])), box = F.$('pl_top'); if (box) box.remove();
     if (F.S._ptop !== sig) { const msg = []; rows.forEach(r => { const [item, v] = r.sku.split('|'), w = F.partState(r.job, item, v || '', r.op), t = topOf(r.op), topWait = w.wait && w.d[w.ps.findIndex(p => p.id === t.id)] > w.fin, nm = `<b>${esc(F.skuLabel(item, v))}</b> · ${esc(F.jno(r.job))} · ${esc(F.ename(r.emp))} ${r.pairs}`;
         if (r.tb && topWait) msg.push(`${nm}: <b>${w.wait} tops are already waiting</b>. If he finished those, clear "TOP made by" on this line. If ${esc(F.ename(r.tb))} made ${r.pairs} NEW tops, leave it.`);
