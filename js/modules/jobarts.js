@@ -41,7 +41,9 @@
     const arts = Object.values(A);
     const logByJe = {}, logRec = {}; F.live('prd_logs').concat(pend.logs || []).forEach(l => { if (l.job === jid) { logByJe[l.je] = F.key(l.item, l.variant); logRec[l.je] = l; } });
     /* fixed costs and daily wages follow the WORK DONE so far, not the planned pairs (v3.32.0): an article not started yet carries none */
-    if (F.convByWork(j)) { F.live('prd_logs').concat(pend.logs || []).forEach(l => { if (l.job !== jid) return; const x = A[F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(jid, l.item) : '') || '')]; if (x) x.work = (x.work || 0) + (l.std != null ? l.std : (l.amount || 0)); }); arts.forEach(a => { a.work = a.work || 0; }); }
+    if (F.convByWork(j)) { F.live('prd_logs').concat(pend.logs || []).forEach(l => { if (l.job !== jid || (F.topSkip && F.topSkip(l))) return; const x = A[F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(jid, l.item) : '') || '')]; if (x) x.work = (x.work || 0) + (l.std != null ? l.std : (l.amount || 0)); }); arts.forEach(a => { a.work = a.work || 0; }); }
+    /* labour not on an article follows the tops of the daily workers (toprule.js) */
+    const tw = F.convByWork(j) && F.jobDailyTops ? F.jobDailyTops(jid, pend.logs) : null; if (tw) arts.forEach(a => { a.tw = tw[a.key] || 0; });
     const lines = F.ledger({ a: '1310', j: jid }).concat((pend.jes || []).flatMap(je => (je.lines || []).filter(l => l.a === '1310' && l.j === jid).map(l => Object.assign({ je }, l))));
     const shared = {};   // weight-key → cat → label → amount
     const add = (wk, cat, lab, amt) => { const s = shared[wk] || (shared[wk] = {}), c = s[cat] || (s[cat] = {}); c[lab] = (c[lab] || 0) + amt; };
@@ -53,6 +55,7 @@
       const k = l.ja || (src.t === 'alloc' && logByJe[src.id]) || '';
       if (k && A[k]) { A[k][cat] += amt; addDet(A[k].det, cat, lab, amt); }
       else if (cat === 'Material' && l.it) add('m:' + l.it, cat, lab, amt);
+      else if (cat === 'Labour' && tw) add('tops', cat, lab, amt);
       else add('pairs', cat, lab, amt);
     });
     /* a shared pool is split ONCE on its total, so its entries that cancel each other (a cost and the move that took it away) leave exactly 0 on every colour —
@@ -82,7 +85,7 @@
     return { arts, total: F.sum(arts, a => a.wip), charged: F.sum(arts, a => a.charged), pools: Object.fromEntries(Object.entries(shared).map(([wk, cats]) => [wk, Object.fromEntries(Object.entries(cats).map(([c, labs]) => [c, F.sum(Object.values(labs), v => v)]))])), byArticle: pools };
   };
   /* how a shared pool is divided over articles: whole-job costs by pairs, a material by each article's BOM use of it */
-  const weightsOf = (wk, arts) => { if (wk === 'pairs') return arts.some(a => a.work > 0) ? arts.map(a => a.work) : arts.map(a => a.pairs); const mat = wk.slice(2); return arts.map(a => F.sum(((a.it || F.item(a.item) || {}).bom || []).filter(b => b.item === mat), b => b.mode === 'amt' ? (b.amt || 0) : b.qty * (1 + (b.waste || 0) / 100) * 1e5) * a.pairs); };
+  const weightsOf = (wk, arts) => { if (wk === 'tops') return arts.map(a => a.tw || 0); if (wk === 'pairs') return arts.some(a => a.work > 0) ? arts.map(a => a.work || 0) : arts.map(a => a.pairs); const mat = wk.slice(2); return arts.map(a => F.sum(((a.it || F.item(a.item) || {}).bom || []).filter(b => b.item === mat), b => b.mode === 'amt' ? (b.amt || 0) : b.qty * (1 + (b.waste || 0) / 100) * 1e5) * a.pairs); };
   F.jobArtSplit = (amt, wk, arts) => splitS(amt, weightsOf(wk, arts)) || splitS(amt, arts.map(a => a.pairs)) || arts.map((a, i) => i === 0 ? amt : 0);
   const pending = t => ({ jes: t.ops.filter(o => o.col === 'acc_journal' && !o.del && !F.get('acc_journal', o.rec.id)).map(o => o.rec), rels: t.ops.filter(o => o.col === 'prd_releases' && !o.del && !F.get('prd_releases', o.rec.id)).map(o => o.rec), logs: t.ops.filter(o => o.col === 'prd_logs' && !o.del && !F.get('prd_logs', o.rec.id)).map(o => o.rec) });
 
@@ -94,7 +97,7 @@
      the last pairs of a colour take all that is left. */
   F.jobRelValue = (jid, a, p, pendLogs) => { const left = Math.max(0, a.pairs - a.relPairs); if (p >= left) return a.wip;
     const lab = F.labourPerPair ? F.labourPerPair(a.item, (F.job(jid) || {}).date) : 0, LG = F.live('prd_logs').concat(pendLogs || []).filter(l => l.job === jid && F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(jid, l.item) : '') || '') === a.key);
-    const done = F.sum(LG, l => l.std != null ? l.std : (l.amount || 0)), piece = Math.min(a.Labour, F.sum(LG, l => l.amount || 0)), other = a.Labour - piece;
+    const done = F.sum(LG.filter(l => !(F.topSkip && F.topSkip(l))), l => l.std != null ? l.std : (l.amount || 0)), piece0 = Math.min(a.Labour, F.sum(LG, l => l.amount || 0)), other0 = a.Labour - piece0, TW = F.topWaitLabour ? F.topWaitLabour(jid, a.key, other0, pendLogs) : { piece: 0, day: 0 }, piece = Math.max(0, piece0 - TW.piece), other = other0 - TW.day; /* tops still waiting keep their own labour */
     /* piece work follows the work done; other labour (daily salaries shared to the job) is shared by pairs, like materials */
     const byWork = a.work != null && lab > 0 && done > 0, wk = byWork ? Math.min(1, (p * lab) / Math.max(done, p * lab)) : 0;
     const nonLab = (a.Material + a.Adjustment + (byWork ? 0 : a.Overhead + other)) * p / Math.max(1, a.pairs) + (byWork ? (a.Overhead + other) * wk : 0);
@@ -239,7 +242,7 @@
   F.jobArticleGroups = id => {
     const j = F.job(id), W = F.jobArtWip(id), logs = F.live('prd_logs').filter(l => l.job === id), S = F.jobColourStatus ? F.jobColourStatus(id) : {};
     /* labour still to do = process rate × pairs − piece work already entered (daily salaries are not piece work) */
-    const pieceOf = key => F.sum(logs.filter(l => F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.std != null ? l.std : (l.amount || 0));   /* the standard value of the work done (pay may have been changed) */
+    const pieceOf = key => F.sum(logs.filter(l => !(F.topSkip && F.topSkip(l)) && F.key(l.item, l.variant || (F.soleVariant ? F.soleVariant(id, l.item) : '') || '') === key), l => l.std != null ? l.std : (l.amount || 0));   /* the standard value of the work done (pay may have been changed) */
     /* materials still to issue, PER ARTICLE (v3.29.12): what this article's BOM needs, less what was really issued FOR THIS ARTICLE.
        Issues split over the articles that share them (by BOM use), issues tagged to an article, and materials moved to an article
        when articles were added — all followed into each article. An article added with "own materials" that got none issued
