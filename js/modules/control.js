@@ -54,6 +54,7 @@
       { k: 'absorbSalaries', d: 'main', y: 'bool', t: 'Include monthly production salaries', def: true },
       { k: 'absorbDep', d: 'main', y: 'bool', t: 'Include factory depreciation', def: true },
       { k: 'idleDay', y: 'sel', t: 'A working day with no production entered', o: [['jobs', 'Charge the day to the open jobs'], ['expense', 'Keep it as an expense, not in the jobs']], def: 'jobs', rec: 'expense', from: 1, h: 'The accounting rule for stock (LKAS 2) keeps idle-day cost out of the job cost. If production is typed later, the Brain offers to share that day again.' },
+      { k: 'waitProd', y: 'bool', t: 'Wait when the production of a day is not entered yet', def: true, h: 'The rent, electricity and daily wages of that day wait. They are not put on a job and do not show as a loss until the production is entered, or you press "No work that day". Works with "Keep it as an expense" above.' },
       { k: 'normalPairs', y: 'num', t: 'Normal finished pairs per day (0 = not used)', def: 0, min: 0, max: 100000, from: 1, h: 'On a slow day the jobs get only pairs finished ÷ normal pairs of the fixed cost; the rest stays an expense.' },
       { k: 'recost', y: 'bool', t: 'Brain offers to correct material costs after a purchase is typed late', def: true, rec: true },
       { k: 'bGrade', y: 'num', t: 'Second-quality pairs are worth … % of the normal price', def: 50, min: 0, max: 100 },
