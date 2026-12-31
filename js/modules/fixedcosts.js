@@ -39,6 +39,7 @@
   F.txAbsorbUpTo = (t, date) => { const s = F.settings(); if (!s.absorbDaily) return 0; const open = F.rows('prd_jobs').filter(j => j.status === 'open'); if (!open.length) return 0;
     /* before a cost leaves the job, days shared on old figures (production or attendance typed late) are shared again */
     if ((F.get('sys_settings', 'control') || {}).wageDaily) F.absorbStale().filter(x => x.a.date <= date && !t.ops.some(o => o.col === 'prd_absorb' && (o.rec || {}).id === x.a.date)).forEach(x => F.txAbsorbRedo(t, x.a.date));
+    if (F.topExtra && F.topExtra() && F.txWageAllocFix && !t.ops.some(o => o.col === 'prd_alloc')) F.txWageAllocFix(t, F.wageAllocDiffs().filter(x => x.r.to >= F.topFrom() && x.r.from <= date));   /* pay runs of the week too */
     const pend = new Set(t.ops.filter(o => o.col === 'prd_absorb').map(o => o.rec.id)), od = F.setting('openingDate') || ''; let start = open.reduce((a, j) => j.date < a ? j.date : a, date), n = 0; if (od > start) start = od;
     for (let d = start; d <= date; d = F.addDays(d, 1)) { if (done(d) || pend.has(d) || F.locked(d) || (F.dayWeight && !F.dayWeight(d) && !F.dayWages(d).total) || !(F.dailyFixedRate(d.slice(0, 7)) || F.dayWages(d).total)) continue; if (F.txAbsorbDay(t, d) != null) n++; } return n; };
   /* jobs active on a date, still open now, with their size */
@@ -73,9 +74,9 @@
       const x = e.epf ? Math.round(b * ((s.epfCo || 0) + (s.etf || 0)) / 100) : 0; out[e.id] = { b, h: F.payAcc(e, 'basic', 'direct') }; if (x) { out[e.id].x = x; out[e.id].hx = F.payAcc(e, 'epf', 'direct'); } });
     return { emp: out, total: F.sum(Object.values(out), v => v.b + (v.x || 0)) }; };
   const dayPlan = d => { const m = d.slice(0, 7), w = F.dayWeight ? F.dayWeight(d) : 1, amt = Math.round(F.dailyFixedRate(m) * w), js = activeOn(d), A = F.absorbWeights(d, js), part = F.absorbPart(d), chg = part < 1 ? Math.round(amt * part) : amt, parts = js.length ? F.split(chg, A.w) : [];
-    const W = F.dayWages(d), tp = W.total && js.length && F.topRuleOn && F.topRuleOn(d) ? F.topWagePlan(d, W.total, js.map(j => j.id)) : null, artsOf = j => { const o = {}; tp.arts.forEach(a => { if (a.job === j.id && a.amt) o[a.key] = a.amt; }); return o; }; /* tops by daily workers (toprule.js): each article its own wages */
+    const W = F.dayWages(d), tp = W.total && F.topRuleOn && F.topRuleOn(d) ? F.topWagePlan(d, W.total) : null, artsOf = j => { const o = {}; tp.arts.forEach(a => { if (a.job === j.id && a.amt) o[a.key] = a.amt; }); return o; }; if (tp) tp.arts.forEach(a => { if (!js.some(j => j.id === a.job)) { js.push(F.job(a.job)); A.w.push(0); parts.push(0); } }); /* a job of the same week that opened later: only wages of its tops, no fixed cost */ /* tops by daily workers (toprule.js): each article its own wages */
     const wp = tp ? js.map(j => F.sum(Object.values(artsOf(j)), x => x)) : W.total && js.length ? F.split(Math.round(W.total * part), A.w) : [];
-    return { d, w, amt, chg, part, wages: W, basis: A.basis, work: A.work, shares: js.map((j, i) => Object.assign({ job: j.id, amount: parts[i] || 0, pairs: j.pairs, wt: A.w[i] }, wp[i] ? (tp ? { wage: wp[i], arts: artsOf(j) } : { wage: wp[i] }) : {})).filter(x => x.amount > 0 || x.wage > 0), ...(tp ? { tops: { n: tp.n, part: tp.part } } : {}) }; };
+    return { d, w, amt, chg, part, wages: W, basis: A.basis, work: A.work, shares: js.map((j, i) => Object.assign({ job: j.id, amount: parts[i] || 0, pairs: j.pairs, wt: A.w[i] }, wp[i] ? (tp ? { wage: wp[i], arts: artsOf(j) } : { wage: wp[i] }) : {})).filter(x => x.amount > 0 || x.wage > 0), ...(tp ? { tops: { n: tp.n } } : {}) }; };
   const done = d => F.get('prd_absorb', d);
   F.absorbDayPlan = d => dayPlan(d); F.absorbDone = d => done(d);
 
