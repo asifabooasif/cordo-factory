@@ -6,7 +6,7 @@
   F.wageShares = (eid, from, to, dates) => {
     /* the days of the run: the line's own days, else the days the person was present (attendance), else every day of the period */
     if (!(Array.isArray(dates) && dates.length)) { const att = []; for (let d = from; d <= to; d = F.addDays(d, 1)) { const a = F.get('pay_attendance', d), x = a && a.rows && a.rows[eid]; if (x && x.s && x.s !== 'A') att.push(d); } if (att.length) dates = att; }
-    const logs = F.live('prd_logs').filter(l => l.emp === eid && l.date >= from && l.date <= to && (F.job(l.job) || {}).status === 'open'), m = {};
+    const logs = F.live('prd_logs').filter(l => l.emp === eid && l.date >= from && l.date <= to && l.amount > 0 && (F.job(l.job) || {}).status === 'open'), m = {};
     logs.forEach(l => { const k = l.job + '#' + F.key(l.item, l.variant); m[k] = (m[k] || 0) + l.amount; });
     let sh = Object.entries(m).map(([k, v]) => { const [job, art] = k.split('#'); return { job, art, p: v }; });
     if (!sh.length) { let ds = Array.isArray(dates) && dates.length ? dates.filter(d => d >= from && d <= to) : (() => { const x = []; for (let d = from; d <= to; d = F.addDays(d, 1)) x.push(d); return x; })();
@@ -21,7 +21,7 @@
     (r.lines || []).forEach(l => { const e = F.emp(l.emp); if (!e) return; const bA = F.payAcc(e, 'basic', l.charge), oA = F.payAcc(e, 'ot', l.charge), eA = F.payAcc(e, 'epf', l.charge);
       let shares = l.charge === 'split' ? r.split : (F.job(l.charge) ? [{ job: l.charge, p: 100 }] : null);
       if (!shares && (l.charge || 'direct') === 'direct' && F.setting('autoWageAlloc') !== false && !(e.payType === 'monthly' && F.absorbedHeads().includes(bA))) shares = F.wageShares(e.id, r.from, r.to, l.dates);
-      if (shares) [[bA, l.basic], [oA, l.ot + (l.bonus || 0)], [eA, (l.epfCo || 0) + (l.etf || 0)]].forEach(([head, amt]) => { if (!amt) return; F.split(amt, shares.map(x => x.p)).forEach((a, k) => { if (a) recs.push({ job: shares[k].job, art: shares[k].art || '', head, amount: a }); }); }); });
+      if (shares) [[bA, l.basic], [oA, l.ot + (l.bonus || 0)], [eA, (l.epfCo || 0) + (l.etf || 0)]].forEach(([head, amt]) => { if (!amt) return; F.split(amt, shares.map(x => x.p)).forEach((a, k) => { if (a && shares[k].job) recs.push({ job: shares[k].job, art: shares[k].art || '', head, amount: a }); }); }); });
     const m = {}; recs.forEach(x => { const k = x.job + '#' + x.head + '#' + (x.art || ''); m[k] = (m[k] || 0) + x.amount; });
     return Object.keys(m).map(k => { const [job, head, art] = k.split('#'); return { job, head, art, amount: m[k] }; }); };
 })(window.F);

@@ -59,6 +59,7 @@
       { k: 'bGrade', y: 'num', t: 'Second-quality pairs are worth … % of the normal price', def: 50, min: 0, max: 100 },
       { k: 'wageDaily', y: 'bool', t: 'Charge daily wages to the jobs every day, from attendance', def: false, rec: true, stamp: 'wageFrom', h: 'The job gets the wage on the day the work is done, not when it is paid. The pay run then only clears it.' },
       { k: 'convWork', y: 'bool', t: 'Fixed costs and daily wages follow the pairs really made, not the planned pairs', def: false, rec: true, stamp: 'convFrom', h: 'Counts for jobs that start from the day it is switched on.' },
+      { k: 'topMode', y: 'sel', t: 'The rate of the complete operation is for', o: [['split', 'The whole pair: TOP + BOTTOM (shared when another worker makes the top)'], ['extra', 'Finishing only: the TOP is by daily workers or paid extra']], def: 'split', stamp: 'topFrom', stampIf: 'extra', h: 'Finishing only: daily wages go only to the articles whose tops the daily workers made, and the System Brain asks when the tops of a day are not clear.' },
       { k: 'costReady', y: 'mode', t: 'Selling or releasing pairs while a cost is still missing', def: 'off', rec: 'warn', h: 'Shows what is missing: attendance, materials, small materials, production not typed.' },
       { k: 'lateSep', y: 'bool', t: 'Profit & Loss shows costs counted late on their own lines', def: true, rec: true, h: 'The net profit is the same either way.' },
       { k: 'autoWageAlloc', d: 'main', y: 'bool', t: 'Charge production wages to jobs automatically', def: true, rec: true },
@@ -238,7 +239,7 @@
   F.act.ctlDrop = () => { F.S._ctl = {}; F.render(); };
   F.txControl = (t, ch) => { if (!own()) throw new Error('Only the owner can change the Control Centre'); const docs = {};
     Object.entries(ch).forEach(([k, v]) => { const s = REG[k], d = s ? s.d : 'control', o = docs[d] || (docs[d] = F.clone(raw(d))), ps = k.split('.'); let x = o; if (ps.length > 1) { const cur = k.startsWith('ap.') ? F.sec().ap : F.settings()[ps[0]]; o[ps[0]] = Object.assign({}, cur || {}, o[ps[0]] || {}); x = o[ps[0]]; } const old = s ? F.ctl(k) : (raw('control')[k] || ''); x[ps[ps.length - 1]] = v;
-      if (s && s.stamp && v && !o[s.stamp]) o[s.stamp] = today();
+      if (s && s.stamp && (s.stampIf ? v === s.stampIf : v) && !o[s.stamp]) o[s.stamp] = today();
       if (s && s.from) o.costFrom = today();   /* costing rules count from the day they are changed; earlier days keep the old rule */
       if (k === 'matFirst') { const M = docs.main || (docs.main = F.clone(raw('main'))); M.matBeforeProd = v !== 'off'; }
       t.audit('control', 'sys_settings', k, s ? `${s.t}: ${show(s, old)} → ${show(s, v)}` : k === 'hide' ? 'Screens by role: ' + (Object.entries(v).map(([r, L]) => F.roleLabel(r) + ' can\'t open ' + L.join(', ')).join('; ') || 'all shown') : 'Brain hints hidden: ' + (v.join(', ') || 'none')); });
