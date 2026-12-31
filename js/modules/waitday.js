@@ -1,0 +1,23 @@
+/* "Not entered yet" is not "no work done" (v3.38.1).
+   A day's fixed costs and daily wages wait until that day's production is in the system:
+   · no production entered → the day waits, until it is entered or somebody says there was no work;
+   · a day of the running week with less than half of the normal pairs → it waits too, unless the day is confirmed.
+   A waiting day is not charged to any job, does not show as a loss, and is listed by the System Brain. */
+(F => {
+  const m = F.m, today = F.today, CT = () => F.get('sys_settings', 'control') || {}, NW = () => F.get('sys_settings', 'nowork') || { id: 'nowork', days: {} };
+  const running = d => F.addDays(d, 6 - ((new Date(d + 'T00:00:00').getDay() + 6) % 7)) >= today();
+  F.waitOn = () => { const c = CT(); return c.idleDay === 'expense' && c.waitProd !== false; };
+  F.dayWaits = (d, ops) => { const c = CT(); if (!F.waitOn() || !c.costFrom || d < c.costFrom || d > today() || d < F.addDays(today(), -45)) return ''; if (F.dayWeight && !F.dayWeight(d)) return ''; if (NW().days[d] || ((F.get('sys_settings', 'prodcheck') || {}).days || {})[d]) return '';
+    const pend = (ops || []).filter(o => o.col === 'prd_logs' && o.rec && !o.del && o.rec.status !== 'cancelled' && o.rec.date === d).length; if (!pend && !F.live('prd_logs').some(l => l.date === d)) return 'none';
+    const N = (+c.normalPairs || 0) * (F.dayWeight ? F.dayWeight(d) : 1); return !pend && N && running(d) && F.dayFinished(d) < N / 2 ? 'part' : ''; };
+  F.waitDays = () => { const c = CT(), out = []; if (!F.waitOn() || !c.costFrom) return out; for (let d = [c.costFrom, F.setting('openingDate') || '', F.addDays(today(), -45)].sort().pop(); d <= today(); d = F.addDays(d, 1)) { const w = F.dayWaits(d); if (w && !F.absorbDone(d)) out.push({ d, w }); } return out; };
+  /* what is waiting: fixed cost + daily wages of the day */
+  F.waitCost = d => { const p = F.absorbDayPlan(d); return p.amt + p.wages.total; };
+  F.txNoWork = (t, d, on) => { const c = F.clone(NW()); if (on === false) delete c.days[d]; else c.days[d] = { by: F.user || '', at: new Date().toISOString() }; t.put('sys_settings', c); t.audit('confirm', 'sys_settings', 'nowork', F.fd(d) + (on === false ? ': work was done' : ': no work was done')); };
+  F.act.noWork = d => { if (F.live('prd_logs').some(l => l.date === d)) return F.toast('Production is entered for ' + F.fd(d) + '. Use "Confirm this day" instead.', 'err'); if (!F.ask('No work was done on ' + F.fd(d) + '?\n\nIts rent, electricity and wages will then be a cost of the month and not wait for production any more.')) return; return F.run('nowork', t => F.txNoWork(t, d), 'Saved').then(() => F.render()); };
+  const word = x => F.fd(x.d) + (x.w === 'part' ? ' (only ' + F.dayFinished(x.d) + ' pairs entered)' : '');
+  const cm0 = F.costMissing; if (cm0) F.costMissing = function () { const out = cm0.apply(this, arguments); try { const j = F.job(arguments[0]); if (j && j.status === 'open') { const L = F.waitDays().filter(x => x.w === 'part' && x.d <= (arguments[1] || today())); if (L.length) out.push('production looks not complete: ' + L.map(word).join(', ')); } } catch (e) { } return out; };
+  const scan0 = F.brainScan; if (scan0) F.brainScan = function () { const R = scan0.apply(this, arguments);
+    try { const L = F.waitDays().filter(x => x.d < today()); if (!F.waitOn()) return R; if (!L.length) R.passed.push('Production is entered for every working day'); else R.issues.push({ key: 'wd-wait', sev: 'warn', area: 'stock', t: 'Production to enter: ' + L.length + ' day' + (L.length > 1 ? 's' : ''), what: 'The rent, electricity and daily wages of these days wait. They go on the right articles when the production is entered. If the factory did not work, open the day in Production by day and press "No work that day".', list: L.map(x => `${word(x)}: about ${m(F.waitCost(x.d))} waits`), go: 'proddays' }); } catch (e) { console.warn(e); } return R; };
+  const PD = F.routes.proddays, r0 = PD.render; PD.render = function () { let h = r0.apply(this, arguments); try { const L = F.waitDays(); if (L.length) { const d = F.st('proddays').d, me = L.find(x => x.d === d); const n = `<div class="note w"><b>Waiting for production:</b> ${L.map(x => F.esc(word(x))).join(', ')}. The costs of these days are not on any job yet.${me && me.w === 'none' ? ` <button class="btn sm edit" data-act="noWork" data-id="${d}">No work on ${F.fd(d)}</button>` : ''}${me && me.w === 'part' ? ' If this day is complete, press "Confirm this day".' : ''}</div>`; const i = h.indexOf('<div class="pbar">'); h = i < 0 ? n + h : h.slice(0, i) + n + h.slice(i); } } catch (e) { console.warn(e); } return h; };
+})(window.F);
